@@ -30,27 +30,69 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO users (id, email, password_hash, first_name, last_name, phone_number, role, created_at)
-VALUES 
-  (1, 'jan.kowalski@example.com', 'tajnehaslo123', 'Jan', 'Kowalski', '600700800', 'CLIENT', NOW()),
-  (2, 'karolina.pracownik@example.com', 'tajnehaslo123', 'Karolina', 'Pracowniczka', '500400300', 'EMPLOYEE', NOW()),
-  (3, 'marek.uslugi@example.com', 'tajnehaslo123', 'Marek', 'Ogrodnik', '500400301', 'EMPLOYEE', NOW()),
-  (4, 'piotr.sprzet@example.com', 'tajnehaslo123', 'Piotr', 'Magazynier', '500400302', 'EMPLOYEE', NOW()),
-  (5, 'admin@example.com', 'tajnehaslo123', 'Adam', 'Administrator', '500100100', 'ADMIN', NOW())
+VALUES
+  -- admin
+  (1, 'admin@gardenbooking.pl', 'tajnehaslo123', 'Rafał', 'Administrator', '500100100', 'ADMIN', NOW()),
+
+  -- pracownicy
+  (2, 'pracownik.sprzet@gardenbooking.pl', 'tajnehaslo123', 'Karolina', 'Sprzętowa', '500200201', 'EMPLOYEE', NOW()),
+  (3, 'pracownik.uslugi1@gardenbooking.pl', 'tajnehaslo123', 'Michał', 'Ogrodnik', '500200202', 'EMPLOYEE', NOW()),
+  (4, 'pracownik.uslugi2@gardenbooking.pl', 'tajnehaslo123', 'Piotr', 'Zieleń', '500200203', 'EMPLOYEE', NOW()),
+
+  -- klient testowy dla admina
+  (5, 'klient.testowy@gardenbooking.pl', 'tajnehaslo123', 'Jan', 'Kowalski', '600700800', 'CLIENT', NOW()),
+
+  -- klienci
+  (6, 'anna.nowak@example.com', 'tajnehaslo123', 'Anna', 'Nowak', '501100201', 'CLIENT', NOW()),
+  (7, 'marek.wisniewski@example.com', 'tajnehaslo123', 'Marek', 'Wiśniewski', '501100202', 'CLIENT', NOW()),
+  (8, 'ewa.kaminska@example.com', 'tajnehaslo123', 'Ewa', 'Kamińska', '501100203', 'CLIENT', NOW()),
+  (9, 'pawel.lewandowski@example.com', 'tajnehaslo123', 'Paweł', 'Lewandowski', '501100204', 'CLIENT', NOW()),
+  (10, 'agnieszka.wojcik@example.com', 'tajnehaslo123', 'Agnieszka', 'Wójcik', '501100205', 'CLIENT', NOW()),
+  (11, 'krzysztof.zielinski@example.com', 'tajnehaslo123', 'Krzysztof', 'Zieliński', '501100206', 'CLIENT', NOW()),
+  (12, 'katarzyna.szymanska@example.com', 'tajnehaslo123', 'Katarzyna', 'Szymańska', '501100207', 'CLIENT', NOW()),
+  (13, 'tomasz.wozniak@example.com', 'tajnehaslo123', 'Tomasz', 'Woźniak', '501100208', 'CLIENT', NOW()),
+  (14, 'magdalena.dabrowska@example.com', 'tajnehaslo123', 'Magdalena', 'Dąbrowska', '501100209', 'CLIENT', NOW()),
+  (15, 'lukasz.kozlowski@example.com', 'tajnehaslo123', 'Łukasz', 'Kozłowski', '501100210', 'CLIENT', NOW()),
+  (16, 'natalia.jankowska@example.com', 'tajnehaslo123', 'Natalia', 'Jankowska', '501100211', 'CLIENT', NOW()),
+  (17, 'grzegorz.mazur@example.com', 'tajnehaslo123', 'Grzegorz', 'Mazur', '501100212', 'CLIENT', NOW()),
+  (18, 'joanna.krawczyk@example.com', 'tajnehaslo123', 'Joanna', 'Krawczyk', '501100213', 'CLIENT', NOW()),
+  (19, 'marcin.piotrowski@example.com', 'tajnehaslo123', 'Marcin', 'Piotrowski', '501100214', 'CLIENT', NOW()),
+  (20, 'monika.grabowska@example.com', 'tajnehaslo123', 'Monika', 'Grabowska', '501100215', 'CLIENT', NOW()),
+  (21, 'adam.nowakowski@example.com', 'tajnehaslo123', 'Adam', 'Nowakowski', '501100216', 'CLIENT', NOW()),
+  (22, 'aleksandra.pawlak@example.com', 'tajnehaslo123', 'Aleksandra', 'Pawlak', '501100217', 'CLIENT', NOW()),
+  (23, 'jakub.michalski@example.com', 'tajnehaslo123', 'Jakub', 'Michalski', '501100218', 'CLIENT', NOW()),
+  (24, 'karolina.zajac@example.com', 'tajnehaslo123', 'Karolina', 'Zając', '501100219', 'CLIENT', NOW()),
+  (25, 'mateusz.krol@example.com', 'tajnehaslo123', 'Mateusz', 'Król', '501100220', 'CLIENT', NOW()),
+  (26, 'paulina.wieczorek@example.com', 'tajnehaslo123', 'Paulina', 'Wieczorek', '501100221', 'CLIENT', NOW()),
+  (27, 'dawid.jablonski@example.com', 'tajnehaslo123', 'Dawid', 'Jabłoński', '501100222', 'CLIENT', NOW()),
+  (28, 'marta.wrobel@example.com', 'tajnehaslo123', 'Marta', 'Wróbel', '501100223', 'CLIENT', NOW()),
+  (29, 'sebastian.majewski@example.com', 'tajnehaslo123', 'Sebastian', 'Majewski', '501100224', 'CLIENT', NOW()),
+  (30, 'sylwia.olszewska@example.com', 'tajnehaslo123', 'Sylwia', 'Olszewska', '501100225', 'CLIENT', NOW()),
+  (31, 'robert.stepien@example.com', 'tajnehaslo123', 'Robert', 'Stępień', '501100226', 'CLIENT', NOW()),
+  (32, 'weronika.malinowska@example.com', 'tajnehaslo123', 'Weronika', 'Malinowska', '501100227', 'CLIENT', NOW()),
+  (33, 'artur.jaworski@example.com', 'tajnehaslo123', 'Artur', 'Jaworski', '501100228', 'CLIENT', NOW()),
+  (34, 'justyna.adamczyk@example.com', 'tajnehaslo123', 'Justyna', 'Adamczyk', '501100229', 'CLIENT', NOW())
 ON CONFLICT (id) DO NOTHING;
+
+-- rejestracje od dostępnego ID
+SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1) + 1, false);
 
 INSERT INTO reservations (id, user_id, assigned_employee_id, item_id, start_time, end_time, total_price, status, created_at)
 VALUES 
-  (101, 1, 4, 1, '2026-10-01 09:00:00', '2026-10-03 18:00:00', 180.00, 'COMPLETED', '2026-09-28 14:00:00'),
-  (102, 1, 2, 10, '2026-10-12 08:00:00', '2026-10-12 16:00:00', 350.00, 'COMPLETED', '2026-10-08 11:30:00'),
-  (103, 1, 4, 4, '2026-10-20 10:00:00', '2026-10-22 18:00:00', 280.00, 'CANCELLED', '2026-10-18 16:15:00'),
-  (106, 1, 4, 1, '2026-11-14 08:00:00', '2026-11-17 18:00:00', 270.00, 'CONFIRMED', NOW()),
-  (107, 1, 4, 1, '2026-11-15 08:00:00', '2026-11-16 18:00:00', 180.00, 'CONFIRMED', NOW()),
-  (108, 1, 4, 2, '2026-11-18 09:00:00', '2026-11-21 18:00:00', 330.00, 'CONFIRMED', NOW()),
-  (104, 1, 4, 5, '2026-11-20 09:00:00', '2026-11-23 17:00:00', 360.00, 'CONFIRMED', NOW()),
-  (109, 1, 2, 10, '2026-11-19 08:00:00', '2026-11-19 16:00:00', 350.00, 'CONFIRMED', NOW()),
-  (110, 1, 3, 10, '2026-11-19 08:00:00', '2026-11-19 16:00:00', 350.00, 'PENDING', NOW()),
-  (105, 1, 2, 12, '2026-11-28 08:00:00', '2026-11-28 16:00:00', 300.00, 'PENDING', NOW())
+  (101, 5, 2, 1, '2026-10-01 09:00:00', '2026-10-03 18:00:00', 180.00, 'COMPLETED', '2026-09-28 14:00:00'),
+  (102, 5, 3, 10, '2026-10-12 08:00:00', '2026-10-12 16:00:00', 350.00, 'COMPLETED', '2026-10-08 11:30:00'),
+  (103, 5, 2, 4, '2026-10-20 10:00:00', '2026-10-22 18:00:00', 280.00, 'CANCELLED', '2026-10-18 16:15:00'),
+  (104, 5, 2, 5, '2026-11-20 09:00:00', '2026-11-23 17:00:00', 360.00, 'CONFIRMED', NOW()),
+  (105, 5, 3, 12, '2026-11-28 08:00:00', '2026-11-28 16:00:00', 300.00, 'PENDING', NOW()),
+  (106, 5, 2, 1, '2026-11-14 08:00:00', '2026-11-17 18:00:00', 270.00, 'CONFIRMED', NOW()),
+  (107, 5, 2, 1, '2026-11-15 08:00:00', '2026-11-16 18:00:00', 180.00, 'CONFIRMED', NOW()),
+  (108, 5, 2, 2, '2026-11-18 09:00:00', '2026-11-21 18:00:00', 330.00, 'CONFIRMED', NOW()),
+  (109, 5, 3, 10, '2026-11-19 08:00:00', '2026-11-20 16:00:00', 700.00, 'CONFIRMED', NOW()),
+  (110, 5, 4, 10, '2026-11-19 08:00:00', '2026-11-20 16:00:00', 700.00, 'PENDING', NOW())
 ON CONFLICT (id) DO NOTHING;
+
+-- nowe zamówienia od dostępnego ID
+SELECT setval(pg_get_serial_sequence('reservations', 'id'), COALESCE((SELECT MAX(id) FROM reservations), 1) + 1, false);
 
 ALTER SEQUENCE IF EXISTS categories_id_seq RESTART WITH 50;
 ALTER SEQUENCE IF EXISTS items_id_seq RESTART WITH 50;
