@@ -53,6 +53,8 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
     reservation_id = 200  # zaczyna tworzyc rezerwacje od ID 200
 
     year, month = start_year, start_month
+    quantity = {1: 2, 2: 1, 3: 1, 4: 2, 5: 1, 6: 3, 7: 2, 8: 2, 9: 1}
+    booked = []
 
     for _ in range(months_count):
         season_factor = SEASONALITY[month]
@@ -116,9 +118,22 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
                     assigned_employee_id = 2  # Pracownik sprzętowy
                     notes = f"Wynajem na {duration_days} dni ({delivery_type})"
 
+                overlapping = [b for b in booked if b[2] < end_time and b[3] > start_time]
+                if is_service:
+                    busy = {b[1] for b in overlapping}
+                    free = [e for e in (3, 4) if e not in busy]
+                    if not free:
+                        continue
+                    assigned_employee_id = random.choice(free)
+                elif sum(b[0] == item["id"] for b in overlapping) >= quantity[item["id"]]:
+                    continue
+
                 # więcej anulowań w marcu, październiku, listopadzie
                 cancel_prob = 0.15 if month in (3, 10, 11) else 0.07
                 status = np.random.choice(["COMPLETED", "CANCELLED"], p=[1 - cancel_prob, cancel_prob])
+
+                if status == "COMPLETED":
+                    booked.append((item["id"], assigned_employee_id if is_service else None, start_time, end_time))
 
                 # przychód dla anulowanych = 0.0
                 realized_revenue = total_price if status == "COMPLETED" else 0.0
