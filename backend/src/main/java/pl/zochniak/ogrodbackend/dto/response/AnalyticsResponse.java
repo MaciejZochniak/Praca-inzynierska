@@ -17,4 +17,5 @@ public class AnalyticsResponse {
     private BigDecimal utilizationRate;
     private String month;
     private Integer forecastedDemand;
+    private boolean isForecast;
 }

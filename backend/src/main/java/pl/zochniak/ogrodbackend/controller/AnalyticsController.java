@@ -32,6 +32,7 @@ public class AnalyticsController {
                         .utilizationRate(a.getUtilizationRate())
                         .month(a.getMonth())
                         .forecastedDemand(a.getForecastedDemand())
+                        .isForecast(a.getTotalRentalHours() == null)
                         .build())
                 .sorted(Comparator.comparing(AnalyticsResponse::getMonth))
                 .collect(Collectors.toList());
