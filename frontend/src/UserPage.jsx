@@ -2629,9 +2629,9 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                       }}>
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                           {[
-                            { id: 'ALL', label: 'Wszystkie (15)' },
-                            { id: 'EQUIPMENT', label: 'Sprzęt (9)' },
-                            { id: 'SERVICE', label: 'Usługi (6)' }
+                            { id: 'ALL', label: `Wszystkie (${enrichedMonthRows.length})` },
+                            { id: 'EQUIPMENT', label: `Sprzęt (${enrichedMonthRows.filter((r) => !r.service).length})` },
+                            { id: 'SERVICE', label: `Usługi (${enrichedMonthRows.filter((r) => r.service).length})` }
                           ].map((btn) => (
                             <button
                               key={btn.id}
