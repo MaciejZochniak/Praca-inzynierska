@@ -1,3 +1,4 @@
+import os
 import random
 from datetime import datetime, timedelta
 import numpy as np
@@ -6,34 +7,40 @@ import pandas as pd
 random.seed(251253)
 np.random.seed(251253)
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 ITEMS = [
-    {"id": 1, "category_id": 1, "name": "Kosiarka spalinowa z napędem RM 248", "price": 90.0},
-    {"id": 2, "category_id": 1, "name": "Wertykulator spalinowy Combi Care 38", "price": 110.0},
-    {"id": 3, "category_id": 1, "name": "Traktorek kosiarka TS 138", "price": 280.0},
-    {"id": 4, "category_id": 2, "name": "Glebogryzarka spalinowa FJ 500", "price": 140.0},
-    {"id": 5, "category_id": 2, "name": "Zagęszczarka gruntu 90 kg VP 1550", "price": 120.0},
-    {"id": 6, "category_id": 3, "name": "Pilarka łańcuchowa MS 261", "price": 85.0},
-    {"id": 7, "category_id": 3, "name": "Nożyce spalinowe do żywopłotu HS 45", "price": 75.0},
-    {"id": 8, "category_id": 4, "name": "Myjka ciśnieniowa K7 Professional", "price": 95.0},
-    {"id": 9, "category_id": 4, "name": "Rębak do gałęzi spalinowy RAMBO HC15", "price": 160.0},
-    {"id": 10, "category_id": 10, "name": "Usługa: Kompleksowe koszenie trawnika", "price": 350.0},
-    {"id": 11, "category_id": 10, "name": "Usługa: Wertykulacja i aeracja trawnika", "price": 420.0},
-    {"id": 12, "category_id": 11, "name": "Usługa: Cięcie żywopłotów i formowanie krzewów", "price": 300.0},
-    {"id": 13, "category_id": 11, "name": "Usługa: Wycinka i cięcie pielęgnacyjne drzew", "price": 600.0},
-    {"id": 14, "category_id": 12, "name": "Usługa: Zakładanie trawnika z siewu / rolki", "price": 800.0},
-    {"id": 15, "category_id": 13, "name": "Usługa: Karczowanie i czyszczenie działki", "price": 950.0},
+    {"id": 1, "category_id": 1, "name": "Kosiarka spalinowa z napędem RM 248", "price": 90.0, "quantity": 5, "base_demand": 28, "profile": "mowing"},
+    {"id": 2, "category_id": 1, "name": "Wertykulator spalinowy Combi Care 38", "price": 110.0, "quantity": 4, "base_demand": 19, "profile": "aeration"},
+    {"id": 3, "category_id": 1, "name": "Traktorek kosiarka TS 138", "price": 280.0, "quantity": 3, "base_demand": 15, "profile": "mowing"},
+    {"id": 4, "category_id": 2, "name": "Glebogryzarka spalinowa FJ 500", "price": 140.0, "quantity": 5, "base_demand": 23, "profile": "soil"},
+    {"id": 5, "category_id": 2, "name": "Zagęszczarka gruntu 90 kg VP 1550", "price": 120.0, "quantity": 4, "base_demand": 18, "profile": "construction"},
+    {"id": 6, "category_id": 3, "name": "Pilarka łańcuchowa MS 261", "price": 85.0, "quantity": 6, "base_demand": 24, "profile": "forestry"},
+    {"id": 7, "category_id": 3, "name": "Nożyce spalinowe do żywopłotu HS 45", "price": 75.0, "quantity": 5, "base_demand": 22, "profile": "hedges"},
+    {"id": 8, "category_id": 4, "name": "Myjka ciśnieniowa K7 Professional", "price": 95.0, "quantity": 5, "base_demand": 24, "profile": "construction"},
+    {"id": 9, "category_id": 4, "name": "Rębak do gałęzi spalinowy RAMBO HC15", "price": 160.0, "quantity": 3, "base_demand": 15, "profile": "forestry"},
+    {"id": 10, "category_id": 10, "name": "Usługa: Kompleksowe koszenie trawnika", "price": 350.0, "quantity": 4, "base_demand": 19, "profile": "mowing"},
+    {"id": 11, "category_id": 10, "name": "Usługa: Wertykulacja i aeracja trawnika", "price": 420.0, "quantity": 3, "base_demand": 15, "profile": "aeration"},
+    {"id": 12, "category_id": 11, "name": "Usługa: Cięcie żywopłotów i formowanie krzewów", "price": 300.0, "quantity": 3, "base_demand": 16, "profile": "hedges"},
+    {"id": 13, "category_id": 11, "name": "Usługa: Wycinka i cięcie pielęgnacyjne drzew", "price": 600.0, "quantity": 3, "base_demand": 13, "profile": "forestry"},
+    {"id": 14, "category_id": 12, "name": "Usługa: Zakładanie trawnika z siewu / rolki", "price": 800.0, "quantity": 3, "base_demand": 14, "profile": "soil"},
+    {"id": 15, "category_id": 13, "name": "Usługa: Karczowanie i czyszczenie działki", "price": 950.0, "quantity": 3, "base_demand": 12, "profile": "forestry"},
 ]
 
-# Współczynniki sezonowości popytu (1 = styczeń, 12 = grudzień)
-SEASONALITY = {
-    1: 0.05, 2: 0.10, 3: 0.35,
-    4: 0.85, 5: 1.00, 6: 1.00,
-    7: 0.90, 8: 0.70, 9: 0.60,
-    10: 0.40, 11: 0.20, 12: 0.05
+# Współczynniki sezonowości popytu dopasowane do specyfiki kategorii (1 = styczeń, 12 = grudzień)
+SEASONALITY_PROFILES = {
+    "mowing":       {1: 0.04, 2: 0.06, 3: 0.25, 4: 0.72, 5: 1.00, 6: 1.05, 7: 0.95, 8: 0.85, 9: 0.65, 10: 0.30, 11: 0.10, 12: 0.04},
+    "aeration":     {1: 0.04, 2: 0.08, 3: 0.65, 4: 1.00, 5: 0.85, 6: 0.45, 7: 0.35, 8: 0.45, 9: 0.85, 10: 0.70, 11: 0.15, 12: 0.04},
+    "soil":         {1: 0.04, 2: 0.08, 3: 0.45, 4: 0.95, 5: 1.05, 6: 0.90, 7: 0.60, 8: 0.75, 9: 0.85, 10: 0.40, 11: 0.12, 12: 0.04},
+    "construction": {1: 0.06, 2: 0.10, 3: 0.40, 4: 0.80, 5: 0.95, 6: 1.00, 7: 0.95, 8: 0.90, 9: 0.75, 10: 0.45, 11: 0.18, 12: 0.06},
+    "hedges":       {1: 0.04, 2: 0.10, 3: 0.35, 4: 0.65, 5: 0.95, 6: 1.00, 7: 0.75, 8: 0.90, 9: 0.80, 10: 0.35, 11: 0.12, 12: 0.04},
+    "forestry":     {1: 0.35, 2: 0.55, 3: 0.85, 4: 0.75, 5: 0.50, 6: 0.35, 7: 0.30, 8: 0.35, 9: 0.60, 10: 0.95, 11: 0.80, 12: 0.40},
 }
 
-# Identyfikatory zarejestrowanych klientów z data.sql
+# Identyfikatory zarejestrowanych klientów oraz pracowników z data.sql
 REGISTERED_CLIENT_IDS = list(range(5, 35))
+SERVICE_EMPLOYEE_IDS = [3, 4, 35, 36, 37, 38, 39, 40]
+EQUIPMENT_EMPLOYEE_IDS = [2, 41]
 
 # Dane gości
 GUEST_NAMES = [
@@ -47,48 +54,39 @@ GUEST_NAMES = [
     ("Joanna Krawczyk", "j.krawczyk@example.com", "608909101"),
 ]
 
-# Funkcja generująca syntetyczne dane rezerwacji dla 4 lat
-def generate_synthetic_reservations(start_year=2022, start_month=10, months_count=48):
+
+def generate_synthetic_reservations(start_year=2021, start_month=1, months_count=72):
+    """Generuje syntetyczne rezerwacje dla 6 pełnych lat (2021-01 .. 2026-12)."""
     data = []
-    reservation_id = 200  # zaczyna tworzyc rezerwacje od ID 200
+    reservation_id = 200  # zaczyna tworzyć rezerwacje od ID 200
 
     year, month = start_year, start_month
-    quantity = {1: 2, 2: 1, 3: 1, 4: 2, 5: 1, 6: 3, 7: 2, 8: 2, 9: 1}
-    booked = []
+    booked_items = []      # (item_id, start_time, end_time)
+    booked_employees = []  # (employee_id, start_time, end_time)
 
     for _ in range(months_count):
-        season_factor = SEASONALITY[month]
+        # Organiczny wzrost popytu ok. +6% rocznie
+        year_trend = 1.0 + 0.06 * ((year + (month - 1) / 12.0) - 2023.5)
 
-        for item in ITEMS:
-            is_service = item["id"] >= 10  # Usługi ID >= 10/ Sprzęt ID <= 9
+        items_in_month = ITEMS.copy()
+        random.shuffle(items_in_month)
 
-            if is_service:
-                base_demand = 9 if item["price"] <= 450 else 5
-            else:
-                base_demand = 14 if item["price"] < 150 else 8
-
-            # Liczba zamówień w miesiącu modelowana rozkładem Poissona
-            expected_orders = base_demand * season_factor
+        for item in items_in_month:
+            is_service = item["id"] >= 10
+            season_factor = SEASONALITY_PROFILES[item["profile"]][month]
+            expected_orders = item["base_demand"] * season_factor * year_trend
             orders_in_month = np.random.poisson(lam=expected_orders)
 
             for _ in range(orders_in_month):
-                day = random.randint(1, 25)
+                day = random.randint(1, 26)
                 start_hour = random.choice([8, 9, 10, 12, 14])
                 start_time = datetime(year, month, day, start_hour, 0)
 
                 if is_service:
-                    # usługi ID 10,11,12 od 1 do 5 dni
-                    # ID 13-15 od 2 do 14 dni
                     if item["id"] in (10, 11, 12):
-                        duration_days = int(np.random.choice(
-                            [1, 2, 3, 5],
-                            p=[0.65, 0.20, 0.10, 0.05]
-                        ))
+                        duration_days = int(np.random.choice([1, 2, 3], p=[0.70, 0.22, 0.08]))
                     else:
-                        duration_days = int(np.random.choice(
-                            [2, 3, 5, 7, 10, 14],
-                            p=[0.25, 0.25, 0.20, 0.15, 0.10, 0.05]
-                        ))
+                        duration_days = int(np.random.choice([1, 2, 3, 4, 5], p=[0.30, 0.35, 0.20, 0.10, 0.05]))
 
                     end_time = (start_time + timedelta(days=duration_days - 1)).replace(hour=16, minute=0)
                     effective_work_hours = float(duration_days * 8)
@@ -99,49 +97,47 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
                     total_price = round(multi_day_cost + area_surcharge, 2)
 
                     delivery_type = "COURIER"
-                    assigned_employee_id = random.choice([3, 4])  # Pracownicy ds. usług (ID 3 i 4)
                     notes = f"Usługa ({duration_days} dni), powierzchnia: {area_m2} m2"
                 else:
-                    # Wynajem sprzętu: od 1 do 14 dób
-                    duration_days = int(np.random.choice(
-                        [1, 2, 3, 4, 5, 7, 10, 14],
-                        p=[0.35, 0.28, 0.14, 0.08, 0.05, 0.05, 0.03, 0.02]
-                    ))
+                    duration_days = int(np.random.choice([1, 2, 3, 4, 5, 7], p=[0.38, 0.30, 0.15, 0.08, 0.05, 0.04]))
                     end_time = start_time + timedelta(days=duration_days)
                     effective_work_hours = float(duration_days * 24)
 
-                    delivery_type = np.random.choice(["PICKUP", "COURIER"], p=[0.65, 0.35])
+                    delivery_type = str(np.random.choice(["PICKUP", "COURIER"], p=[0.65, 0.35]))
                     delivery_cost = 50.0 if delivery_type == "COURIER" else 0.0
-
                     total_price = round(duration_days * item["price"] + delivery_cost, 2)
-
-                    assigned_employee_id = 2  # Pracownik sprzętowy
                     notes = f"Wynajem na {duration_days} dni ({delivery_type})"
 
-                overlapping = [b for b in booked if b[2] < end_time and b[3] > start_time]
+                # Sprawdzenie dostępności zasobów (ekip/pracowników usługowych i sztuk sprzętu)
                 if is_service:
-                    busy = {b[1] for b in overlapping}
-                    free = [e for e in (3, 4) if e not in busy]
-                    if not free:
+                    busy_emps = {b[0] for b in booked_employees if b[1] < end_time and b[2] > start_time}
+                    free_emps = [e for e in SERVICE_EMPLOYEE_IDS if e not in busy_emps]
+                    busy_item_crews = sum(
+                        1 for b in booked_items if b[0] == item["id"] and b[1] < end_time and b[2] > start_time
+                    )
+                    if not free_emps or busy_item_crews >= item["quantity"]:
                         continue
-                    assigned_employee_id = random.choice(free)
-                elif sum(b[0] == item["id"] for b in overlapping) >= quantity[item["id"]]:
-                    continue
+                    assigned_employee_id = random.choice(free_emps)
+                else:
+                    busy_qty = sum(
+                        1 for b in booked_items if b[0] == item["id"] and b[1] < end_time and b[2] > start_time
+                    )
+                    if busy_qty >= item["quantity"]:
+                        continue
+                    assigned_employee_id = random.choice(EQUIPMENT_EMPLOYEE_IDS)
 
-                # więcej anulowań w marcu, październiku, listopadzie
-                cancel_prob = 0.15 if month in (3, 10, 11) else 0.07
-                status = np.random.choice(["COMPLETED", "CANCELLED"], p=[1 - cancel_prob, cancel_prob])
+                cancel_prob = 0.12 if month in (3, 10, 11) else 0.07
+                status = str(np.random.choice(["COMPLETED", "CANCELLED"], p=[1 - cancel_prob, cancel_prob]))
 
                 if status == "COMPLETED":
-                    booked.append((item["id"], assigned_employee_id if is_service else None, start_time, end_time))
+                    booked_items.append((item["id"], start_time, end_time))
+                    if is_service:
+                        booked_employees.append((assigned_employee_id, start_time, end_time))
 
-                # przychód dla anulowanych = 0.0
                 realized_revenue = total_price if status == "COMPLETED" else 0.0
-
                 lead_time_days = random.randint(1, 14)
                 created_at = start_time - timedelta(days=lead_time_days)
 
-                # 75% zamówień od zarejestrowanych, 25% od gości
                 if random.random() < 0.75:
                     user_id = random.choice(REGISTERED_CLIENT_IDS)
                     guest_name, guest_email, guest_phone = None, None, None
@@ -161,6 +157,7 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
                     "item_name": item["name"],
                     "is_service": is_service,
                     "unit_price": item["price"],
+                    "quantity": item["quantity"],
                     "year": year,
                     "month": month,
                     "period_month": f"{year}-{month:02d}",
@@ -175,7 +172,7 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
                     "realized_revenue": realized_revenue,
                     "status": status,
                     "customer_notes": notes,
-                    "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S")
+                    "created_at": created_at.strftime("%Y-%m-%d %H:%M:%S"),
                 })
                 reservation_id += 1
 
@@ -184,10 +181,10 @@ def generate_synthetic_reservations(start_year=2022, start_month=10, months_coun
             month = 1
             year += 1
 
-    return pd.DataFrame(data)
+    return pd.DataFrame(data).sort_values("id").reset_index(drop=True)
 
 
-def save_to_sql(df, output_path="synthetic_reservations.sql"):
+def save_to_sql(df, output_path):
     with open(output_path, "w", encoding="utf-8") as f:
         for _, row in df.iterrows():
             notes_escaped = row["customer_notes"].replace("'", "''")
@@ -212,15 +209,17 @@ def save_to_sql(df, output_path="synthetic_reservations.sql"):
 
 
 if __name__ == "__main__":
-    df = generate_synthetic_reservations(start_year=2022, start_month=10, months_count=48)
+    df = generate_synthetic_reservations(start_year=2021, start_month=1, months_count=72)
 
-    df.to_csv("synthetic_reservations.csv", index=False, encoding="utf-8")
-    save_to_sql(df, "synthetic_reservations.sql")
+    csv_path = os.path.join(BASE_DIR, "synthetic_reservations.csv")
+    sql_path = os.path.join(BASE_DIR, "synthetic_reservations.sql")
+    df.to_csv(csv_path, index=False, encoding="utf-8")
+    save_to_sql(df, sql_path)
 
-    print(f"wygenerowano {len(df)} rekordów")
-    print("\nliczba rezerwacji w poszczególnych miesiącach:")
+    print(f"Wygenerowano {len(df)} rekordów ({df['period_month'].min()} .. {df['period_month'].max()})")
+    print("\nLiczba rezerwacji w poszczególnych miesiącach:")
     print(df.groupby("month")["id"].count())
-    print("\nilość zakończoynch i anulowanych rezerwacji")
+    print("\nPodział statusów:")
     print(df.groupby("status")[["total_price", "realized_revenue"]].agg(["count", "sum"]))
-    print("\nśredni czas trwania rezerwacji dla sprzętu (false) i usług (true)")
-    print(df.groupby("is_service")["duration_days"].agg(["min", "mean", "max"]))
+    print("\nLiczba ukończonych zamówień wg pozycji:")
+    print(df[df["status"] == "COMPLETED"].groupby(["item_id", "item_name"])["id"].count())

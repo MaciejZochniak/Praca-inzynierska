@@ -1,9 +1,14 @@
 package pl.zochniak.ogrodbackend.controller;
-import pl.zochniak.ogrodbackend.dto.response.AnalyticsResponse;
-import pl.zochniak.ogrodbackend.repository.AnalyticsRepository;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import pl.zochniak.ogrodbackend.dto.response.AnalyticsResponse;
+import pl.zochniak.ogrodbackend.entity.Analytics;
+import pl.zochniak.ogrodbackend.repository.AnalyticsRepository;
+import pl.zochniak.ogrodbackend.service.AnalyticsForecastService;
+
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -15,9 +20,19 @@ import java.util.stream.Collectors;
 public class AnalyticsController {
 
     private final AnalyticsRepository analyticsRepository;
+    private final AnalyticsForecastService analyticsForecastService;
 
     @GetMapping
     public ResponseEntity<List<AnalyticsResponse>> getAllAnalytics() {
+        String nextMonthStr = YearMonth.now().plusMonths(1).toString();
+        String plus12MonthStr = YearMonth.now().plusMonths(12).toString();
+
+        List<Analytics> existing = analyticsRepository.findAll();
+        boolean hasCurrentHorizon = existing.stream().anyMatch(a -> a.getTotalRentalHours() == null && nextMonthStr.equals(a.getMonth()))
+                && existing.stream().anyMatch(a -> a.getTotalRentalHours() == null && plus12MonthStr.equals(a.getMonth()));
+
+        analyticsForecastService.ensureFreshForecast(!hasCurrentHorizon);
+
         List<AnalyticsResponse> response = analyticsRepository.findAll().stream()
                 .map(a -> AnalyticsResponse.builder()
                         .id(a.getId())

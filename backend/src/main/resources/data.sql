@@ -12,21 +12,21 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO items (id, category_id, brand, name, description, price, quantity, is_available, image_url, created_at)
 VALUES 
-  (1, 1, 'STIHL', 'Kosiarka spalinowa z napędem RM 248', 'Szerokość robocza 51 cm, silnik 4-suwowy 3.2 KM, pojemny kosz 70 l. Idealna do trawników o powierzchni do 2000 m². Centralna, 7-stopniowa regulacja wysokości koszenia.', 90.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (2, 1, 'AL-KO', 'Wertykulator spalinowy Combi Care 38', 'Skutecznie usuwa mech i filc, napowietrza glebę. Wyposażony w wałek z 14 stalowymi nożami, wałek napowietrzający ze sprężynami oraz kosz zbierający 55 l.', 110.00, 1, true, '/images/kosiarka.jpg', NOW()),
-  (3, 1, 'Husqvarna', 'Traktorek kosiarka TS 138', 'Szerokość koszenia 97 cm, przekładnia hydrostatyczna sterowana pedałami. Doskonały na rozległe działki powyżej 3000 m².', 280.00, 1, true, '/images/kosiarka.jpg', NOW()),
-  (4, 2, 'Honda', 'Glebogryzarka spalinowa FJ 500', 'Mocna glebogryzarka z biegiem wstecznym, szerokość robocza do 80 cm, silnik GX160. Bez trudu spulchnia zbitą i gliniastą glebę pod nowy trawnik.', 140.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (5, 2, 'Wacker Neuson', 'Zagęszczarka gruntu 90 kg VP 1550', 'Płyta wibracyjna do utwardzania podjazdów, ścieżek ogrodowych i układania kostki brukowej. W zestawie dedykowana mata gumowa ochronna.', 120.00, 1, true, '/images/kosiarka.jpg', NOW()),
-  (6, 3, 'STIHL', 'Pilarka łańcuchowa MS 261', 'Profesjonalna pilarka spalinowa o mocy 4.1 KM. Długość prowadnicy 40 cm. Niezastąpiona do przygotowania drewna opałowego i ścinki drzew.', 85.00, 3, true, '/images/kosiarka.jpg', NOW()),
-  (7, 3, 'STIHL', 'Nożyce spalinowe do żywopłotu HS 45', 'Dwustronna listwa tnąca 60 cm. Precyzyjne cięcie i formowanie krzewów ozdobnych oraz gęstych żywopłotów.', 75.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (8, 4, 'Kärcher', 'Myjka ciśnieniowa K7 Professional', 'Ciśnienie 180 bar, wąż wysokociśnieniowy 10 m, bęben na wąż oraz przystawka T-Racer do bezrozbryzgowego mycia kostki brukowej i tarasów.', 95.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (9, 4, 'Lumag', 'Rębak do gałęzi spalinowy RAMBO HC15', 'Rozdrabniacz spalinowy rębający gałęzie o średnicy do 100 mm. Uzyskane zrębki idealnie nadają się do ściółkowania rabat ogrodowych.', 160.00, 1, true, '/images/kosiarka.jpg', NOW()),
-  (10, 10, NULL, 'Usługa: Kompleksowe koszenie trawnika', 'Koszenie kosiarką z koszem lub traktorkiem, docinanie krawędzi podkaszarką oraz wywóz skoszonej biomasy. Cena obejmuje roboczodzień ekipy (do 500 m²).', 350.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (11, 10, NULL, 'Usługa: Wertykulacja i aeracja trawnika', 'Nacinanie darni na krzyż, wygrabienie filcu, napowietrzanie rurkowe, piaskowanie oraz dosiew nasion regeneracyjnych trawy z nawożeniem.', 420.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (12, 11, NULL, 'Usługa: Cięcie żywopłotów i formowanie krzewów', 'Precyzyjne przycinanie żywopłotów liściastych i iglastych na zadaną wysokość wraz z uprzątnięciem i rozdrobnieniem gałęzi.', 300.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (13, 11, NULL, 'Usługa: Wycinka i cięcie pielęgnacyjne drzew', 'Wycinka sekcyjna metodą alpinistyczną lub z podnośnika koszowego, usuwanie posuszu i gałęzi kolidujących z budynkami.', 600.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (14, 12, NULL, 'Usługa: Zakładanie trawnika z siewu / rolki', 'Glebogryzowanie gruntu, usunięcie kamieni i chwastów, niwelacja terenu łatą, montaż siatki przeciw kretom i wysiew nasion.', 800.00, 2, true, '/images/kosiarka.jpg', NOW()),
-  (15, 13, NULL, 'Usługa: Karczowanie i czyszczenie działki', 'Usuwanie samosiejek, gęstych zarośli, frezowanie pni po wycince oraz mulczowanie terenu kosiarką bijakową.', 950.00, 2, true, '/images/kosiarka.jpg', NOW())
+  (1, 1, 'STIHL', 'Kosiarka spalinowa z napędem RM 248', 'Szerokość robocza 51 cm, silnik 4-suwowy 3.2 KM, pojemny kosz 70 l. Idealna do trawników o powierzchni do 2000 m². Centralna, 7-stopniowa regulacja wysokości koszenia.', 90.00, 5, true, '/images/kosiarka.jpg', NOW()),
+  (2, 1, 'AL-KO', 'Wertykulator spalinowy Combi Care 38', 'Skutecznie usuwa mech i filc, napowietrza glebę. Wyposażony w wałek z 14 stalowymi nożami, wałek napowietrzający ze sprężynami oraz kosz zbierający 55 l.', 110.00, 4, true, '/images/kosiarka.jpg', NOW()),
+  (3, 1, 'Husqvarna', 'Traktorek kosiarka TS 138', 'Szerokość koszenia 97 cm, przekładnia hydrostatyczna sterowana pedałami. Doskonały na rozległe działki powyżej 3000 m².', 280.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (4, 2, 'Honda', 'Glebogryzarka spalinowa FJ 500', 'Mocna glebogryzarka z biegiem wstecznym, szerokość robocza do 80 cm, silnik GX160. Bez trudu spulchnia zbitą i gliniastą glebę pod nowy trawnik.', 140.00, 5, true, '/images/kosiarka.jpg', NOW()),
+  (5, 2, 'Wacker Neuson', 'Zagęszczarka gruntu 90 kg VP 1550', 'Płyta wibracyjna do utwardzania podjazdów, ścieżek ogrodowych i układania kostki brukowej. W zestawie dedykowana mata gumowa ochronna.', 120.00, 4, true, '/images/kosiarka.jpg', NOW()),
+  (6, 3, 'STIHL', 'Pilarka łańcuchowa MS 261', 'Profesjonalna pilarka spalinowa o mocy 4.1 KM. Długość prowadnicy 40 cm. Niezastąpiona do przygotowania drewna opałowego i ścinki drzew.', 85.00, 6, true, '/images/kosiarka.jpg', NOW()),
+  (7, 3, 'STIHL', 'Nożyce spalinowe do żywopłotu HS 45', 'Dwustronna listwa tnąca 60 cm. Precyzyjne cięcie i formowanie krzewów ozdobnych oraz gęstych żywopłotów.', 75.00, 5, true, '/images/kosiarka.jpg', NOW()),
+  (8, 4, 'Kärcher', 'Myjka ciśnieniowa K7 Professional', 'Ciśnienie 180 bar, wąż wysokociśnieniowy 10 m, bęben na wąż oraz przystawka T-Racer do bezrozbryzgowego mycia kostki brukowej i tarasów.', 95.00, 5, true, '/images/kosiarka.jpg', NOW()),
+  (9, 4, 'Lumag', 'Rębak do gałęzi spalinowy RAMBO HC15', 'Rozdrabniacz spalinowy rębający gałęzie o średnicy do 100 mm. Uzyskane zrębki idealnie nadają się do ściółkowania rabat ogrodowych.', 160.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (10, 10, NULL, 'Usługa: Kompleksowe koszenie trawnika', 'Koszenie kosiarką z koszem lub traktorkiem, docinanie krawędzi podkaszarką oraz wywóz skoszonej biomasy. Cena obejmuje roboczodzień ekipy (do 500 m²).', 350.00, 4, true, '/images/kosiarka.jpg', NOW()),
+  (11, 10, NULL, 'Usługa: Wertykulacja i aeracja trawnika', 'Nacinanie darni na krzyż, wygrabienie filcu, napowietrzanie rurkowe, piaskowanie oraz dosiew nasion regeneracyjnych trawy z nawożeniem.', 420.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (12, 11, NULL, 'Usługa: Cięcie żywopłotów i formowanie krzewów', 'Precyzyjne przycinanie żywopłotów liściastych i iglastych na zadaną wysokość wraz z uprzątnięciem i rozdrobnieniem gałęzi.', 300.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (13, 11, NULL, 'Usługa: Wycinka i cięcie pielęgnacyjne drzew', 'Wycinka sekcyjna metodą alpinistyczną lub z podnośnika koszowego, usuwanie posuszu i gałęzi kolidujących z budynkami.', 600.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (14, 12, NULL, 'Usługa: Zakładanie trawnika z siewu / rolki', 'Glebogryzowanie gruntu, usunięcie kamieni i chwastów, niwelacja terenu łatą, montaż siatki przeciw kretom i wysiew nasion.', 800.00, 3, true, '/images/kosiarka.jpg', NOW()),
+  (15, 13, NULL, 'Usługa: Karczowanie i czyszczenie działki', 'Usuwanie samosiejek, gęstych zarośli, frezowanie pni po wycince oraz mulczowanie terenu kosiarką bijakową.', 950.00, 3, true, '/images/kosiarka.jpg', NOW())
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO users (id, email, password_hash, first_name, last_name, phone_number, role, created_at)
@@ -38,6 +38,13 @@ VALUES
   (2, 'pracownik.sprzet@gardenbooking.pl', 'tajnehaslo123', 'Karolina', 'Sprzętowa', '500200201', 'EMPLOYEE', NOW()),
   (3, 'pracownik.uslugi1@gardenbooking.pl', 'tajnehaslo123', 'Michał', 'Ogrodnik', '500200202', 'EMPLOYEE', NOW()),
   (4, 'pracownik.uslugi2@gardenbooking.pl', 'tajnehaslo123', 'Piotr', 'Zieleń', '500200203', 'EMPLOYEE', NOW()),
+  (35, 'pracownik.uslugi3@gardenbooking.pl', 'tajnehaslo123', 'Tomasz', 'Kowalczyk', '500200204', 'EMPLOYEE', NOW()),
+  (36, 'pracownik.uslugi4@gardenbooking.pl', 'tajnehaslo123', 'Kamil', 'Wiśniewski', '500200205', 'EMPLOYEE', NOW()),
+  (37, 'pracownik.uslugi5@gardenbooking.pl', 'tajnehaslo123', 'Łukasz', 'Zieliński', '500200206', 'EMPLOYEE', NOW()),
+  (38, 'pracownik.uslugi6@gardenbooking.pl', 'tajnehaslo123', 'Mateusz', 'Nowak', '500200207', 'EMPLOYEE', NOW()),
+  (39, 'pracownik.uslugi7@gardenbooking.pl', 'tajnehaslo123', 'Paweł', 'Grabowski', '500200208', 'EMPLOYEE', NOW()),
+  (40, 'pracownik.uslugi8@gardenbooking.pl', 'tajnehaslo123', 'Adam', 'Mazur', '500200209', 'EMPLOYEE', NOW()),
+  (41, 'pracownik.sprzet2@gardenbooking.pl', 'tajnehaslo123', 'Anna', 'Magazynier', '500200210', 'EMPLOYEE', NOW()),
 
   -- klient testowy dla admina
   (5, 'klient.testowy@gardenbooking.pl', 'tajnehaslo123', 'Jan', 'Kowalski', '600700800', 'CLIENT', NOW()),

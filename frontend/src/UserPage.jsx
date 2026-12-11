@@ -344,18 +344,18 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       const list = Array.isArray(data) ? data : []
       setAnalyticsRows(list)
 
+      // Analizowany okres prognozy zaczyna się od następnego miesiąca po obecnym (> currentYm)
       const currentYm = new Date().toISOString().slice(0, 7)
       const allFuture = [...new Set(
         list
           .filter((r) => r.forecast === true || r.totalRentalHours === null)
           .map((r) => r.month)
       )].sort()
-      const activeFuture = allFuture.filter((m) => m >= currentYm)
-      const pool = activeFuture.length > 0 ? activeFuture : allFuture
+      const nextMonths = allFuture.filter((m) => m > currentYm)
+      const pool = nextMonths.length > 0 ? nextMonths : allFuture
 
       if (pool.length > 0) {
-        const may = pool.find((m) => m.endsWith('-05'))
-        setSelectedForecastMonth((prev) => (prev && pool.includes(prev) ? prev : (may || pool[0])))
+        setSelectedForecastMonth((prev) => (prev && pool.includes(prev) ? prev : pool[0]))
       }
     } catch {
       setAnalyticsRows([])
@@ -743,9 +743,10 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     [analyticsRows]
   )
 
+  // Prognoza zaczyna się od następnego miesiąca po obecnym (> currentYm)
   const analyticsForecastRows = useMemo(() => {
     const all = analyticsRows.filter((r) => r.forecast === true || r.totalRentalHours === null)
-    const filtered = all.filter((r) => r.month >= currentYm)
+    const filtered = all.filter((r) => r.month > currentYm)
     return filtered.length > 0 ? filtered : all
   }, [analyticsRows, currentYm])
 
@@ -756,8 +757,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
   useEffect(() => {
     if (analyticsFutureMonths.length > 0 && !analyticsFutureMonths.includes(selectedForecastMonth)) {
-      const may = analyticsFutureMonths.find((m) => m.endsWith('-05'))
-      setSelectedForecastMonth(may || analyticsFutureMonths[0])
+      setSelectedForecastMonth(analyticsFutureMonths[0])
     }
   }, [analyticsFutureMonths, selectedForecastMonth])
 
@@ -785,7 +785,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
         if (mIdx < 0 || mIdx > 11) continue
 
         const isForecastRow = r.forecast === true || r.totalRentalHours === null
-        if (isForecastRow && r.month < currentYm) continue
+        if (isForecastRow && r.month <= currentYm) continue
 
         const val = Number(r.forecastedDemand || 0)
 
@@ -812,22 +812,44 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     }
   }, [analyticsRows, currentYm])
 
-  // Średnia historyczna utylizacja wg pozycji
-  const analyticsAvgUtilByItem = useMemo(() => {
-    const sums = {}
-    const counts = {}
+  // Statystyki historyczne dla osobnych tabel (śr. utylizacja roczna dla sprzętu i usług)
+  const historicalItemStats = useMemo(() => {
+    const map = {}
     for (const r of analyticsHistoryRows) {
-      sums[r.itemId] = (sums[r.itemId] || 0) + Number(r.utilizationRate || 0)
-      counts[r.itemId] = (counts[r.itemId] || 0) + 1
+      if (!map[r.itemId]) {
+        map[r.itemId] = {
+          itemId: r.itemId,
+          itemName: (r.itemName || '').replace(/^Usługa:\s*/i, ''),
+          categoryName: r.categoryName,
+          service: Boolean(r.service),
+          stockQuantity: r.stockQuantity || 1,
+          utilSum: 0,
+          hoursSum: 0,
+          count: 0
+        }
+      }
+      map[r.itemId].utilSum += Number(r.utilizationRate || 0)
+      map[r.itemId].hoursSum += Number(r.totalRentalHours || 0)
+      map[r.itemId].count += 1
     }
-    const avg = {}
-    for (const id of Object.keys(sums)) {
-      avg[id] = sums[id] / counts[id]
+
+    const allStats = Object.values(map).map((item) => ({
+      ...item,
+      avgUtil: item.count > 0 ? item.utilSum / item.count : 0,
+      avgMonthlyHours: item.count > 0 ? item.hoursSum / item.count : 0
+    }))
+
+    return {
+      equipment: allStats
+        .filter((i) => !i.service)
+        .sort((a, b) => b.avgUtil - a.avgUtil),
+      service: allStats
+        .filter((i) => i.service)
+        .sort((a, b) => b.avgUtil - a.avgUtil)
     }
-    return avg
   }, [analyticsHistoryRows])
 
-  // Wzbogacone wiersze tabeli dla wybranego miesiąca
+  // Wzbogacone wiersze tabeli prognozy dla wybranego miesiąca
   const enrichedMonthRows = useMemo(() => {
     return analyticsForecastRows
       .filter((r) => r.month === selectedForecastMonth)
@@ -836,38 +858,18 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
         const maxComfortableOrders = units * getMonthlyCapacityPerUnit(r.service)
         const demand = Number(r.forecastedDemand || 0)
         const loadPct = Math.round((demand / maxComfortableOrders) * 100)
-
-        let severity = 'LOW'
-        let statusLabel = 'Niskie obłożenie'
-        let actionText = r.service
-          ? 'Wolne terminy ekip — uruchom lokalną promocję'
-          : 'Duża dostępność — zaplanuj przegląd techniczny'
-
-        if (loadPct >= 75) {
-          severity = 'HIGH'
-          statusLabel = 'Wysokie obłożenie'
-          actionText = r.service
-            ? 'Ryzyko kolejek — zabezpiecz nadgodziny ekip'
-            : 'Ryzyko braków — rozważ dokupienie 1 szt.'
-        } else if (loadPct >= 35) {
-          severity = 'OPTIMAL'
-          statusLabel = 'W normie'
-          actionText = 'Zasoby zbilansowane — utrzymaj obecny stan'
-        }
+        const isHighLoad = loadPct >= 75
 
         return {
           ...r,
           units,
           maxComfortableOrders,
           loadPct,
-          severity,
-          statusLabel,
-          actionText,
-          rangeLabel: getPredictionRange(demand),
-          histAvgUtil: analyticsAvgUtilByItem[r.itemId] || 0
+          isHighLoad,
+          rangeLabel: getPredictionRange(demand)
         }
       })
-  }, [analyticsForecastRows, selectedForecastMonth, analyticsAvgUtilByItem])
+  }, [analyticsForecastRows, selectedForecastMonth])
 
   // Filtrowanie i stałe sortowanie po obłożeniu (od najwyższego)
   const analyticsTableRows = useMemo(() => {
@@ -893,7 +895,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       .reduce((acc, r) => acc + Number(r.forecastedDemand || 0), 0)
 
     const monthForecastSum = eqDemand + srvDemand
-    const highLoadCount = enrichedMonthRows.filter((r) => r.severity === 'HIGH').length
+    const highLoadCount = enrichedMonthRows.filter((r) => r.isHighLoad).length
 
     const comparisons = []
     if (selectedForecastMonth && selectedForecastMonth.length === 7) {
@@ -2167,7 +2169,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                           color: THEME.textDark,
                           lineHeight: 1.5
                         }}>
-                          Pogrubiona linia prezentuje prognozę wyznaczoną przez model <strong>Random Forest Regressor</strong> (R² = 0,763; średni błąd MAE = ±1,22 rezerwacji/mies.) na tle średniej liczby rezerwacji z poprzednich lat.
+                          Pogrubiona linia prezentuje prognozę na kolejne 12 miesięcy od obecnego okresu, wyznaczoną automatycznie przez model <strong>Regresji Poissona (GLM)</strong> na podstawie historii rezerwacji z poprzednich lat, indywidualnego profilu sezonowości każdej pozycji i kategorii, wieloletniego trendu, ceny, dostępnych zasobów oraz korekty o nasycenie obłożenia (szacującej faktyczny możliwy popyt).
                         </div>
                       )}
 
@@ -2298,7 +2300,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                       </div>
                     </div>
 
-                    {/* PASEK WYBORU MIESIĄCA */}
+                    {/* 2. PASEK WYBORU MIESIĄCA NAD KAFELKAMI (OD NASTĘPNEGO MIESIĄCA PO OBECNYM) */}
                     <div style={{
                       padding: '12px 16px',
                       backgroundColor: THEME.bgSoft,
@@ -2383,7 +2385,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                       </div>
                     </div>
 
-                    {/* 3. KAFELKI KPI (PORÓWNANIE DO 1, 2 I 3 LAT TEMU) */}
+                    {/* 3. KAFELKI KPI */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
                       <div style={{ padding: '1rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.77rem', fontWeight: 700, color: THEME.textMuted }}>
@@ -2424,13 +2426,13 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                         </div>
                         <div style={{ fontSize: '0.75rem', color: THEME.textMuted, marginTop: '4px' }}>
                           {analyticsKpi.highLoadCount > 0
-                            ? 'Wysokie obłożenie — sprawdź rekomendacje na górze tabeli'
+                            ? 'Pozycje z obłożeniem ≥ 75% zostały oznaczone na czerwono w tabeli'
                             : 'Wszystkie zasoby mieszczą się w bezpiecznej pojemności'}
                         </div>
                       </div>
                     </div>
 
-                    {/* 4. TABELA PREDYKCJI (NEUTRALNA KOLORYSTYKA, PROSTE PROCENTY OBCIĄŻENIA) */}
+                    {/* 4. TABELA PREDYKCJI (BEZ STATUSU I REKOMENDACJI; >=75% NA CZERWONO Z IKONKĄ UWAGI) */}
                     <div style={{ border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px', overflow: 'hidden' }}>
                       <div style={{
                         padding: '12px 16px',
@@ -2479,8 +2481,6 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                               <th style={thStyle} title="Prognozowana liczba zamówień podzielona przez bezpieczną pojemność miesięczną (8 rez./szt. dla sprzętu, 6 rez./ekipę dla usług)">
                                 Prognozowane obciążenie
                               </th>
-                              <th style={thStyle}>Status</th>
-                              <th style={thStyle}>Rekomendowane działanie</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2491,7 +2491,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                                     {(row.itemName || '').replace(/^Usługa:\s*/i, '')}
                                   </div>
                                   <div style={{ fontSize: '0.74rem', color: THEME.textMuted }}>
-                                    {row.categoryName} • śr. utylizacja roczna: {formatPlPercent(row.histAvgUtil)}
+                                    {row.categoryName}
                                   </div>
                                 </td>
 
@@ -2513,41 +2513,101 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
                                 <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
                                   <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
                                     fontSize: '0.92rem',
                                     fontWeight: 800,
-                                    color: THEME.textDark
+                                    color: row.isHighLoad ? '#b91c1c' : THEME.textDark
                                   }}>
                                     {row.loadPct}%
+                                    {row.isHighLoad && <AlertTriangle size={15} color="#b91c1c" />}
                                   </span>
                                   <span style={{ fontSize: '0.76rem', color: THEME.textMuted, marginLeft: '6px' }}>
                                     ({row.forecastedDemand}/{row.maxComfortableOrders})
                                   </span>
                                 </td>
-
-                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
-                                  <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    padding: '3px 8px',
-                                    borderRadius: '4px',
-                                    fontSize: '0.74rem',
-                                    fontWeight: row.severity === 'HIGH' ? 700 : 600,
-                                    backgroundColor: THEME.bgSoft,
-                                    color: THEME.textDark,
-                                    border: `1px solid ${THEME.borderDefault}`
-                                  }}>
-                                    {row.statusLabel}
-                                  </span>
-                                </td>
-
-                                <td style={{ ...tdStyle, fontSize: '0.79rem', color: THEME.textDark, fontWeight: row.severity === 'HIGH' ? 600 : 400 }}>
-                                  {row.actionText}
-                                </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    </div>
+
+                    {/* 5. OSOBNE TABELE ZE STATYSTYKAMI HISTORYCZNYMI: ŚREDNIA UTYLIZACJA ROCZNA */}
+                    <div style={{ padding: '1.25rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
+                      <h3 style={{ margin: '0 0 0.9rem 0', fontSize: '1.05rem', fontWeight: 800, color: THEME.textDark }}>
+                        Statystyki historyczne: średnia utylizacja roczna
+                      </h3>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1rem' }}>
+                        {/* TABELA HISTORYCZNA A: SPRZĘT */}
+                        <div style={{ backgroundColor: THEME.white, border: `1px solid ${THEME.borderDivider}`, borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ padding: '10px 12px', backgroundColor: THEME.bgSoft, borderBottom: `1px solid ${THEME.borderDivider}`, fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark }}>
+                            Sprzęt ogrodniczy ({historicalItemStats.equipment.length})
+                          </div>
+                          <div style={{ width: '100%', overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                              <thead>
+                                <tr>
+                                  <th style={thStyle}>Nazwa sprzętu</th>
+                                  <th style={thStyle}>Śr. godziny / mies.</th>
+                                  <th style={{ ...thStyle, textAlign: 'right' }}>Śr. utylizacja roczna</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {historicalItemStats.equipment.map((stat) => (
+                                  <tr key={stat.itemId}>
+                                    <td style={tdStyle}>
+                                      <div style={{ fontWeight: 700 }}>{stat.itemName}</div>
+                                      <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{stat.categoryName}</div>
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', color: THEME.textMuted }}>
+                                      {stat.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', textAlign: 'right', fontWeight: 800 }}>
+                                      {formatPlPercent(stat.avgUtil)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* TABELA HISTORYCZNA B: USŁUGI */}
+                        <div style={{ backgroundColor: THEME.white, border: `1px solid ${THEME.borderDivider}`, borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ padding: '10px 12px', backgroundColor: THEME.bgSoft, borderBottom: `1px solid ${THEME.borderDivider}`, fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark }}>
+                            Usługi ogrodnicze ({historicalItemStats.service.length})
+                          </div>
+                          <div style={{ width: '100%', overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                              <thead>
+                                <tr>
+                                  <th style={thStyle}>Nazwa usługi</th>
+                                  <th style={thStyle}>Śr. godziny / mies.</th>
+                                  <th style={{ ...thStyle, textAlign: 'right' }}>Śr. utylizacja roczna</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {historicalItemStats.service.map((stat) => (
+                                  <tr key={stat.itemId}>
+                                    <td style={tdStyle}>
+                                      <div style={{ fontWeight: 700 }}>{stat.itemName}</div>
+                                      <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{stat.categoryName}</div>
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', color: THEME.textMuted }}>
+                                      {stat.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', textAlign: 'right', fontWeight: 800 }}>
+                                      {formatPlPercent(stat.avgUtil)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>

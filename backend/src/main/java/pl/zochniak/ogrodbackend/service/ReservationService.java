@@ -215,12 +215,17 @@ public class ReservationService {
 
         if (!employees.isEmpty()) {
             if (service) {
-                int serviceWorkersCount = Math.min(2, employees.size());
+                List<User> serviceWorkers = employees.stream()
+                        .filter(e -> e.getEmail() == null || !e.getEmail().toLowerCase().contains("sprzet"))
+                        .collect(Collectors.toList());
+                if (serviceWorkers.isEmpty()) {
+                    serviceWorkers = employees;
+                }
+
                 LocalDateTime dayStart = request.getStartDate().toLocalDate().atStartOfDay();
                 LocalDateTime dayEnd = request.getEndDate().toLocalDate().atTime(23, 59, 59);
 
-                for (int i = 0; i < serviceWorkersCount; i++) {
-                    User candidate = employees.get(i);
+                for (User candidate : serviceWorkers) {
                     List<Reservations> dayRecords = reservationsRepository.findEmployeeConflicts(
                             candidate.getId(), dayStart, dayEnd
                     );
@@ -246,7 +251,13 @@ public class ReservationService {
                     throw new IllegalStateException("Brak wolnego specjalisty o wybranej godzinie. Wybierz inną godzinę lub dzień.");
                 }
             } else {
-                assignedEmployee = employees.get(employees.size() >= 3 ? 2 : employees.size() - 1);
+                List<User> equipmentWorkers = employees.stream()
+                        .filter(e -> e.getEmail() != null && e.getEmail().toLowerCase().contains("sprzet"))
+                        .collect(Collectors.toList());
+                if (equipmentWorkers.isEmpty()) {
+                    equipmentWorkers = employees;
+                }
+                assignedEmployee = equipmentWorkers.get(0);
             }
         }
 
