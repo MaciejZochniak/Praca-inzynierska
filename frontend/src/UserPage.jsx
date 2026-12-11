@@ -180,6 +180,64 @@ function getPredictionRange(val) {
   return `${low}–${high}`
 }
 
+function mapReservationsToStaffRows(list) {
+  const rows = []
+  for (const r of list) {
+    const service = isServiceReservation(r)
+    const isConsult = isConsultationRecord(r)
+
+    if (isConsult) {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-CONSULT`,
+        taskKind: 'CONSULTATION',
+        taskLabel: 'Konsultacja telefoniczna',
+        rawDate: r.startDate,
+        displayDate: formatDateTimeShort(r.startDate),
+        isServiceType: true,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    } else if (service) {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-SERVICE`,
+        taskKind: 'SERVICE',
+        taskLabel: 'Usługa do realizacji',
+        rawDate: r.startDate,
+        displayDate: formatDateShort(r.startDate),
+        isServiceType: true,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    } else {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-OUT`,
+        taskKind: 'HANDOVER_OUT',
+        taskLabel: 'Wydanie sprzętu',
+        rawDate: r.startDate,
+        displayDate: formatDateShort(r.startDate),
+        isServiceType: false,
+        isDone: r.status === 'CONFIRMED' || r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-IN`,
+        taskKind: 'HANDOVER_IN',
+        taskLabel: 'Odbiór sprzętu',
+        rawDate: r.endDate,
+        displayDate: formatDateShort(r.endDate),
+        isServiceType: false,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    }
+  }
+  return rows
+}
+
 export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -233,6 +291,11 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const [histDateFrom, setHistDateFrom] = useState('')
   const [histDateTo, setHistDateTo] = useState('')
   const [histSortBy, setHistSortBy] = useState('DATE_DESC')
+  const [adminHistoryReservations, setAdminHistoryReservations] = useState([])
+  const [adminHistoryLoading, setAdminHistoryLoading] = useState(false)
+  const [adminHistoryError, setAdminHistoryError] = useState(null)
+  const [appliedHistRange, setAppliedHistRange] = useState(null)
+  const [staffDirectoryNames, setStaffDirectoryNames] = useState([])
 
   const [openCurrentSection, setOpenCurrentSection] = useState(true)
   const [openHistorySection, setOpenHistorySection] = useState(true)
@@ -290,17 +353,78 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
   const [confirmAction, setConfirmAction] = useState(null)
 
+  const fetchAdminHistoryRange = async (fromDate, toDate) => {
+    if (!fromDate || !toDate) {
+      setAdminHistoryError('Wybierz obie daty („Data od” oraz „Data do”), aby wyświetlić historię.')
+      return
+    }
+    if (fromDate > toDate) {
+      setAdminHistoryError('Data początkowa nie może być późniejsza niż data końcowa.')
+      return
+    }
+
+    setAdminHistoryLoading(true)
+    setAdminHistoryError(null)
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/reservations/admin/history?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`
+      )
+      if (!res.ok) throw new Error('Błąd pobierania historii zleceń')
+      const data = await res.json()
+      setAdminHistoryReservations(Array.isArray(data) ? data : [])
+      setAppliedHistRange({ from: fromDate, to: toDate })
+    } catch {
+      setAdminHistoryReservations([])
+      setAdminHistoryError('Nie udało się pobrać historii zleceń dla wybranego zakresu dat.')
+    } finally {
+      setAdminHistoryLoading(false)
+    }
+  }
+
+  const handleClearAdminHistory = () => {
+    setHistDateFrom('')
+    setHistDateTo('')
+    setAppliedHistRange(null)
+    setAdminHistoryReservations([])
+    setAdminHistoryError(null)
+  }
+
   const fetchReservationsOrSchedule = () => {
     const uid = currentUser?.userId || currentUser?.id
     if (!uid) return
     setResLoading(true)
 
-    let url = `${API_BASE}/api/reservations/user/${uid}`
     if (isAdmin) {
-      url = `${API_BASE}/api/reservations/all`
-    } else if (isEmployee) {
-      url = `${API_BASE}/api/reservations/schedule/${uid}`
+      Promise.all([
+        fetch(`${API_BASE}/api/reservations/admin/current`).then((res) => {
+          if (!res.ok) throw new Error('Błąd pobierania')
+          return res.json()
+        }),
+        fetch(`${API_BASE}/api/reservations/employees`)
+          .then((res) => (res.ok ? res.json() : []))
+          .catch(() => [])
+      ])
+        .then(([currentData, empNames]) => {
+          setReservations(Array.isArray(currentData) ? currentData : [])
+          if (Array.isArray(empNames)) {
+            setStaffDirectoryNames(empNames)
+          }
+          setResLoading(false)
+        })
+        .catch(() => {
+          setReservations([])
+          setResLoading(false)
+        })
+
+      if (appliedHistRange?.from && appliedHistRange?.to) {
+        fetchAdminHistoryRange(appliedHistRange.from, appliedHistRange.to)
+      }
+      return
     }
+
+    const url = isEmployee
+      ? `${API_BASE}/api/reservations/schedule/${uid}`
+      : `${API_BASE}/api/reservations/user/${uid}`
 
     fetch(url)
       .then((res) => {
@@ -583,77 +707,36 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     })
   }, [filteredClientReservations, now])
 
-  const allStaffTaskRows = useMemo(() => {
-    const rows = []
+  const allStaffTaskRows = useMemo(
+    () => mapReservationsToStaffRows(reservations),
+    [reservations]
+  )
 
-    for (const r of reservations) {
-      const service = isServiceReservation(r)
-      const isConsult = isConsultationRecord(r)
+  const adminHistoryTaskRows = useMemo(
+    () => (isAdmin && appliedHistRange ? mapReservationsToStaffRows(adminHistoryReservations) : []),
+    [isAdmin, appliedHistRange, adminHistoryReservations]
+  )
 
-      if (isConsult) {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-CONSULT`,
-          taskKind: 'CONSULTATION',
-          taskLabel: 'Konsultacja telefoniczna',
-          rawDate: r.startDate,
-          displayDate: formatDateTimeShort(r.startDate),
-          isServiceType: true,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      } else if (service) {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-SERVICE`,
-          taskKind: 'SERVICE',
-          taskLabel: 'Usługa do realizacji',
-          rawDate: r.startDate,
-          displayDate: formatDateShort(r.startDate),
-          isServiceType: true,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      } else {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-OUT`,
-          taskKind: 'HANDOVER_OUT',
-          taskLabel: 'Wydanie sprzętu',
-          rawDate: r.startDate,
-          displayDate: formatDateShort(r.startDate),
-          isServiceType: false,
-          isDone: r.status === 'CONFIRMED' || r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-IN`,
-          taskKind: 'HANDOVER_IN',
-          taskLabel: 'Odbiór sprzętu',
-          rawDate: r.endDate,
-          displayDate: formatDateShort(r.endDate),
-          isServiceType: false,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      }
-    }
-    return rows
-  }, [reservations])
+  const historySourceRows = isAdmin ? adminHistoryTaskRows : allStaffTaskRows
 
   const availableStaffNames = useMemo(() => {
-    const set = new Set(
-      allStaffTaskRows
-        .map((r) => r.assignedEmployeeName)
-        .filter((n) => n && n !== 'Nieprzypisany')
-    )
+    const set = new Set(staffDirectoryNames)
+    for (const r of allStaffTaskRows) {
+      if (r.assignedEmployeeName && r.assignedEmployeeName !== 'Nieprzypisany') {
+        set.add(r.assignedEmployeeName)
+      }
+    }
+    for (const r of adminHistoryTaskRows) {
+      if (r.assignedEmployeeName && r.assignedEmployeeName !== 'Nieprzypisany') {
+        set.add(r.assignedEmployeeName)
+      }
+    }
     return Array.from(set)
-  }, [allStaffTaskRows])
+  }, [staffDirectoryNames, allStaffTaskRows, adminHistoryTaskRows])
 
   const availableHistoryCategories = useMemo(() => {
     const set = new Set(
-      allStaffTaskRows
+      historySourceRows
         .filter((r) => {
           if (histType === 'EQUIPMENT') return !r.isServiceType
           if (histType === 'SERVICE') return r.isServiceType
@@ -663,7 +746,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
         .filter(Boolean)
     )
     return Array.from(set)
-  }, [allStaffTaskRows, histType])
+  }, [historySourceRows, histType])
 
   const staffCurrentTasks = useMemo(() => {
     return allStaffTaskRows.filter((row) => {
@@ -675,7 +758,12 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   }, [allStaffTaskRows, employeeTaskFilter, isAdmin, adminEmployeeFilter])
 
   const staffDoneTasksFilteredAndSorted = useMemo(() => {
-    const baseDone = allStaffTaskRows.filter((row) => {
+    if (isAdmin && !appliedHistRange) return []
+
+    const activeFrom = isAdmin ? appliedHistRange.from : histDateFrom
+    const activeTo = isAdmin ? appliedHistRange.to : histDateTo
+
+    const baseDone = historySourceRows.filter((row) => {
       if (!row.isDone && !row.isCancelled) return false
       if (employeeTaskFilter !== 'ALL' && row.taskKind !== employeeTaskFilter) return false
       if (isAdmin && adminEmployeeFilter !== 'ALL' && row.assignedEmployeeName !== adminEmployeeFilter) return false
@@ -686,8 +774,8 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       if (histCategory !== 'ALL' && row.categoryName !== histCategory) return false
 
       const dateOnly = row.rawDate ? String(row.rawDate).slice(0, 10) : ''
-      if (histDateFrom && dateOnly && dateOnly < histDateFrom) return false
-      if (histDateTo && dateOnly && dateOnly > histDateTo) return false
+      if (activeFrom && (!dateOnly || dateOnly < activeFrom)) return false
+      if (activeTo && (!dateOnly || dateOnly > activeTo)) return false
 
       if (histSearch.trim() !== '') {
         const q = histSearch.toLowerCase()
@@ -714,9 +802,10 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       return timeB - timeA
     })
   }, [
-    allStaffTaskRows,
+    historySourceRows,
     employeeTaskFilter,
     isAdmin,
+    appliedHistRange,
     adminEmployeeFilter,
     histType,
     histCategory,
@@ -1633,21 +1722,35 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                           fontSize: '0.9rem'
                         }}
                       >
-                        <span>Historia zadań zakończonych i anulowanych ({staffDoneTasksFilteredAndSorted.length})</span>
+                        <span>
+                          Historia zadań zakończonych i anulowanych (
+                          {isAdmin && !appliedHistRange
+                            ? 'wybierz zakres dat'
+                            : staffDoneTasksFilteredAndSorted.length}
+                          )
+                        </span>
                         {openHistorySection ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                       </button>
 
                       {openHistorySection && (
                         <div>
-                          <div style={{
-                            padding: '1rem',
-                            backgroundColor: '#f8fafc',
-                            borderBottom: `1px solid ${THEME.borderDivider}`,
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                            gap: '0.75rem',
-                            alignItems: 'end'
-                          }}>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              if (isAdmin) {
+                                fetchAdminHistoryRange(histDateFrom, histDateTo)
+                              }
+                            }}
+                            style={{
+                              padding: '1rem',
+                              backgroundColor: '#f8fafc',
+                              borderBottom: `1px solid ${THEME.borderDivider}`,
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                              gap: '0.75rem',
+                              alignItems: 'end'
+                            }}
+                          >
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
                                 Wyszukaj
@@ -1694,24 +1797,32 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
-                                Data od
+                                Data od {isAdmin && <span style={{ color: '#b91c1c' }}>*</span>}
                               </label>
                               <input
                                 type="date"
+                                required={isAdmin}
                                 value={histDateFrom}
-                                onChange={(e) => setHistDateFrom(e.target.value)}
+                                onChange={(e) => {
+                                  setHistDateFrom(e.target.value)
+                                  setAdminHistoryError(null)
+                                }}
                                 style={filterInputStyle}
                               />
                             </div>
 
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
-                                Data do
+                                Data do {isAdmin && <span style={{ color: '#b91c1c' }}>*</span>}
                               </label>
                               <input
                                 type="date"
+                                required={isAdmin}
                                 value={histDateTo}
-                                onChange={(e) => setHistDateTo(e.target.value)}
+                                onChange={(e) => {
+                                  setHistDateTo(e.target.value)
+                                  setAdminHistoryError(null)
+                                }}
                                 style={filterInputStyle}
                               />
                             </div>
@@ -1730,9 +1841,81 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                                 <option value="NAME_ASC">Alfabetycznie (A - Z)</option>
                               </select>
                             </div>
-                          </div>
 
-                          {staffDoneTasksFilteredAndSorted.length === 0 ? (
+                            {isAdmin && (
+                              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <button
+                                  type="submit"
+                                  disabled={adminHistoryLoading}
+                                  style={{
+                                    padding: '7px 14px',
+                                    borderRadius: '4px',
+                                    border: `1px solid ${THEME.primary}`,
+                                    backgroundColor: THEME.primary,
+                                    color: THEME.white,
+                                    fontSize: '0.82rem',
+                                    fontWeight: 700,
+                                    cursor: adminHistoryLoading ? 'wait' : 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {adminHistoryLoading ? 'Pobieranie...' : 'Pokaż historię'}
+                                </button>
+
+                                {(appliedHistRange || histDateFrom || histDateTo) && (
+                                  <button
+                                    type="button"
+                                    onClick={handleClearAdminHistory}
+                                    style={{
+                                      padding: '7px 10px',
+                                      borderRadius: '4px',
+                                      border: `1px solid ${THEME.borderDefault}`,
+                                      backgroundColor: THEME.white,
+                                      color: THEME.textDark,
+                                      fontSize: '0.82rem',
+                                      fontWeight: 600,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    Wyczyść
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </form>
+
+                          {isAdmin && adminHistoryError && (
+                            <div style={{
+                              padding: '0.75rem 1rem',
+                              backgroundColor: '#fef2f2',
+                              borderBottom: `1px solid ${THEME.borderDivider}`,
+                              color: '#b91c1c',
+                              fontSize: '0.82rem',
+                              fontWeight: 600
+                            }}>
+                              {adminHistoryError}
+                            </div>
+                          )}
+
+                          {isAdmin && !appliedHistRange ? (
+                            <div style={{
+                              padding: '1.25rem 1rem',
+                              fontSize: '0.85rem',
+                              color: THEME.textMuted,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px'
+                            }}>
+                              <Calendar size={16} color={THEME.primary} />
+                              <span>
+                                Aby wyświetlić listę zakończonych i anulowanych zleceń, podaj zakres dat (<strong>Data od</strong> i <strong>Data do</strong>) i kliknij <strong>Pokaż historię</strong>.
+                              </span>
+                            </div>
+                          ) : isAdmin && adminHistoryLoading ? (
+                            <div style={{ padding: '1rem', fontSize: '0.84rem', color: THEME.textMuted }}>
+                              Ładowanie historii zleceń dla zakresu {histDateFrom} – {histDateTo}...
+                            </div>
+                          ) : staffDoneTasksFilteredAndSorted.length === 0 ? (
                             <div style={{ padding: '1rem', fontSize: '0.84rem', color: THEME.textMuted }}>
                               Brak zakończonych lub anulowanych zadań spełniających kryteria.
                             </div>

@@ -1,6 +1,7 @@
 package pl.zochniak.ogrodbackend.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -10,6 +11,7 @@ import pl.zochniak.ogrodbackend.entity.enums.ReservationStatus;
 import pl.zochniak.ogrodbackend.service.ReservationService;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +32,24 @@ public class ReservationController {
     @GetMapping("/all")
     public ResponseEntity<List<ReservationResponse>> getAllReservationsForAdmin() {
         return ResponseEntity.ok(reservationService.getAllReservationsForAdmin());
+    }
+
+    @GetMapping("/admin/current")
+    public ResponseEntity<List<ReservationResponse>> getCurrentReservationsForAdmin() {
+        return ResponseEntity.ok(reservationService.getCurrentReservationsForAdmin());
+    }
+
+    @GetMapping("/admin/history")
+    public ResponseEntity<List<ReservationResponse>> getHistoryReservationsForAdmin(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        return ResponseEntity.ok(reservationService.getHistoryReservationsForAdmin(from, to));
+    }
+
+    @GetMapping("/employees")
+    public ResponseEntity<List<String>> getAllEmployeeNames() {
+        return ResponseEntity.ok(reservationService.getAllEmployeeNames());
     }
 
     @GetMapping("/user/{userId}")

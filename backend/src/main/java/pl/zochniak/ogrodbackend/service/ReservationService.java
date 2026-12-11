@@ -14,6 +14,7 @@ import pl.zochniak.ogrodbackend.repository.*;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -110,6 +111,37 @@ public class ReservationService {
         return reservationsRepository.findAll().stream()
                 .sorted(Comparator.comparing(Reservations::getStartTime, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReservationResponse> getCurrentReservationsForAdmin() {
+        return reservationsRepository.findAllCurrentForAdmin().stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReservationResponse> getHistoryReservationsForAdmin(LocalDate from, LocalDate to) {
+        if (from == null || to == null) {
+            throw new IllegalArgumentException("Wymagany jest zakres dat (od i do).");
+        }
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException("Data końcowa nie może być wcześniejsza niż data początkowa.");
+        }
+        LocalDateTime fromDateTime = from.atStartOfDay();
+        LocalDateTime toDateTime = to.atTime(23, 59, 59);
+        return reservationsRepository.findHistoryForAdminBetween(fromDateTime, toDateTime).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> getAllEmployeeNames() {
+        return userRepository.findByRoleOrderByIdAsc(Role.EMPLOYEE).stream()
+                .map(u -> ((u.getFirstName() != null ? u.getFirstName() : "") + " "
+                        + (u.getLastName() != null ? u.getLastName() : "")).trim())
+                .filter(name -> !name.isEmpty())
                 .collect(Collectors.toList());
     }
 
