@@ -2,20 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, Trash2, ShoppingCart, CreditCard } from 'lucide-react'
 import logoImg from './assets/GardenBookingLogo.png'
-
-const API_BASE = 'http://localhost:8080'
-
-const THEME = {
-  primary: '#556B2F',
-  accent: '#8FA31E',
-  textDark: '#1e293b',
-  textMuted: '#64748b',
-  white: '#ffffff',
-  surface: '#f8fafc',
-  borderDefault: '#cbd5e1',
-  borderHover: '#475569',
-  borderDivider: '#e2e8f0'
-}
+import { API_BASE, THEME, resolveImgUrl, authHeaders, parseJsonSafe } from './api'
 
 export default function CartPage({ currentUser, cartItems, onRemoveFromCart, onClearCart }) {
   const navigate = useNavigate()
@@ -75,14 +62,15 @@ export default function CartPage({ currentUser, cartItems, onRemoveFromCart, onC
 
         const res = await fetch(`${API_BASE}/api/reservations`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         })
-        const data = await res.json()
+        const data = await parseJsonSafe(res)
         if (!res.ok) {
           throw new Error(data.message || `Błąd przy rezerwacji: ${entry.name}`)
         }
         createdIds.push(data.reservationId || data.id)
+        onRemoveFromCart(entry.cartEntryId)
       }
 
       onClearCart()
@@ -212,7 +200,7 @@ export default function CartPage({ currentUser, cartItems, onRemoveFromCart, onC
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                       <img
-                        src={`${API_BASE}${entry.imageUrl}`}
+                        src={resolveImgUrl(entry.imageUrl, 'https://placehold.co/120x80/f8fafc/475569?text=Sprzet')}
                         alt={entry.name}
                         onError={(e) => { e.target.src = 'https://placehold.co/120x80/f8fafc/475569?text=Sprzet' }}
                         style={{ width: '72px', height: '54px', objectFit: 'cover', borderRadius: '4px', border: `1px solid ${THEME.borderDivider}` }}

@@ -56,7 +56,8 @@ GUEST_NAMES = [
 def generate_synthetic_reservations(start_year=2021, start_month=1, months_count=72):
     """Generuje syntetyczne rezerwacje dla 6 pełnych lat (2021-01 .. 2026-12)."""
     data = []
-    reservation_id = 200
+    # Startujemy od wysokiego ID (100000), aby syntetyczne dane nigdy nie kolidowały z bazą
+    reservation_id = 100000
     year, month = start_year, start_month
     booked_items = []      # lista zajętych terminów sprzętu/ekip: (item_id, start, end)
     booked_employees = []  # lista zajętych terminów pracowników: (employee_id, start, end)
@@ -86,18 +87,20 @@ def generate_synthetic_reservations(start_year=2021, start_month=1, months_count
                     duration_days = random.choice([1, 1, 2, 3])
                     end_time = (start_time + timedelta(days=duration_days - 1)).replace(hour=16, minute=0)
                     rental_hours = float(duration_days * 8)
-                    delivery_type = "COURIER"
+                    delivery_type = "DELIVERY"
                     total_price = round(duration_days * item["price"], 2)
-                    notes = f"Usługa ({duration_days} dni)"
+                    day_word = "dzień" if duration_days == 1 else "dni"
+                    notes = f"Usługa ({duration_days} {day_word})"
                 else:
                     # Wynajem sprzętu trwa od 1 do 5 dób (24 godziny na dobę)
                     duration_days = random.choice([1, 1, 2, 2, 3, 5])
                     end_time = start_time + timedelta(days=duration_days)
                     rental_hours = float(duration_days * 24)
-                    delivery_type = "COURIER" if random.random() < 0.35 else "PICKUP"
-                    delivery_cost = 50.0 if delivery_type == "COURIER" else 0.0
+                    delivery_type = "DELIVERY" if random.random() < 0.35 else "PICKUP"
+                    delivery_cost = 50.0 if delivery_type == "DELIVERY" else 0.0
                     total_price = round(duration_days * item["price"] + delivery_cost, 2)
-                    notes = f"Wynajem na {duration_days} dni ({delivery_type})"
+                    day_word = "dzień" if duration_days == 1 else "dni"
+                    notes = f"Wynajem na {duration_days} {day_word} ({delivery_type})"
 
                 # Sprawdzamy, czy w tym terminie jest wolny sprzęt lub pracownik
                 busy_qty = sum(

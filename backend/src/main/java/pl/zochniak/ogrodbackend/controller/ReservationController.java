@@ -1,30 +1,43 @@
 package pl.zochniak.ogrodbackend.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import pl.zochniak.ogrodbackend.config.AuthInterceptor;
+import pl.zochniak.ogrodbackend.config.TokenService;
+import pl.zochniak.ogrodbackend.dto.request.ConfirmConsultationRequest;
 import pl.zochniak.ogrodbackend.dto.request.ReservationRequest;
 import pl.zochniak.ogrodbackend.dto.response.ReservationResponse;
 import pl.zochniak.ogrodbackend.entity.enums.ReservationStatus;
+import pl.zochniak.ogrodbackend.entity.enums.Role;
 import pl.zochniak.ogrodbackend.service.ReservationService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/reservations")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 public class ReservationController {
 
     private final ReservationService reservationService;
 
     @PostMapping
-    public ResponseEntity<ReservationResponse> createReservation(@RequestBody ReservationRequest request) {
+    public ResponseEntity<ReservationResponse> createReservation(
+            @RequestBody ReservationRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        if (request.getUserId() != null) {
+            TokenService.TokenPayload auth = (TokenService.TokenPayload) httpRequest.getAttribute(AuthInterceptor.ATTR_AUTH_USER);
+            if (auth == null || (!auth.userId().equals(request.getUserId()) && auth.role() != Role.ADMIN)) {
+                throw new SecurityException("Nie można utworzyć rezerwacji w imieniu innego użytkownika.");
+            }
+        }
         ReservationResponse response = reservationService.createReservation(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -73,17 +86,13 @@ public class ReservationController {
     @PostMapping("/{consultationId}/confirm-consultation")
     public ResponseEntity<ReservationResponse> confirmConsultation(
             @PathVariable Long consultationId,
-            @RequestBody Map<String, Object> body
+            @Valid @RequestBody ConfirmConsultationRequest request
     ) {
-        BigDecimal agreedPrice = body.get("agreedPrice") != null
-                ? new BigDecimal(body.get("agreedPrice").toString())
-                : BigDecimal.ZERO;
-        String estimatedDuration = body.get("estimatedDuration") != null
-                ? body.get("estimatedDuration").toString()
+        BigDecimal agreedPrice = request.getAgreedPrice() != null ? request.getAgreedPrice() : BigDecimal.ZERO;
+        String estimatedDuration = request.getEstimatedDuration() != null && !request.getEstimatedDuration().isBlank()
+                ? request.getEstimatedDuration().trim()
                 : "1 dzień";
-        String details = body.get("details") != null
-                ? body.get("details").toString()
-                : "";
+        String details = request.getDetails() != null ? request.getDetails().trim() : "";
 
         return ResponseEntity.ok(
                 reservationService.completeConsultationAndScheduleService(

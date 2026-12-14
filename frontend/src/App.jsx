@@ -1,38 +1,12 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
-import { Routes, Route, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { Phone, ShoppingCart, CalendarCheck, User, LogOut, LogIn, UserPlus, ChevronDown} from 'lucide-react'
 import logoImage from './assets/GardenBookingLogo.png'
 import AuthPage from './AuthPage'
 import UserPage from './UserPage'
 import ItemPage from './ItemPage'
 import CartPage from './CartPage'
-
-const THEME = {
-  primary: '#556B2F',
-  accent: '#8FA31E',
-  surface: '#f8fafc',
-  textDark: '#1e293b',
-  textMuted: '#64748b',
-  white: '#ffffff',
-  borderDefault: '#cbd5e1',
-  borderHover: '#475569',
-  borderDivider: '#e2e8f0'
-}
-
-//Czy dany item jest usługą, czy sprzętem.
-// W tym projekcie przyjęto, że usługi mają kategorię o id od 10 do 49 włącznie, 
-// lub w nazwie zawierają słowo "usługa", lub w opisie kategorii zawierają słowo "usług".
-function isServiceItem(item) {
-  if (!item) return false
-  const name = (item.name || '').toLowerCase()
-  const catDesc = (item.category?.description || '').toLowerCase()
-  const catId = item.category?.id || 0
-  return (
-    name.startsWith('usługa:') ||
-    catDesc.includes('usług') ||
-    (catId >= 10 && catId < 50)
-  )
-}
+import { API_BASE, THEME, isServiceItem, cleanItemName, resolveImgUrl } from './api'
 
 // Funkcja generująca unikalny klucz dla koszyka w localStorage w zależności od zalogowanego użytkownika
 function getCartKeyForUser(user) {
@@ -129,19 +103,22 @@ function HomeCatalog({ currentUser, handleLogout, cartCount }) {
   const catalogSectionRef = useRef(null)
 
   useEffect(() => {
-    fetch('http://localhost:8080/api/items')
+    const controller = new AbortController()
+    fetch(`${API_BASE}/api/items`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`Błąd HTTP: ${res.status}`)
         return res.json()
       })
       .then((data) => {
-        setItems(data)
+        setItems(Array.isArray(data) ? data : [])
         setLoading(false)
       })
       .catch((err) => {
+        if (err.name === 'AbortError') return
         setError(err.message)
         setLoading(false)
       })
+    return () => controller.abort()
   }, [])
 
   const scrollToCatalog = (typeFilter) => {
@@ -168,8 +145,9 @@ function HomeCatalog({ currentUser, handleLogout, cartCount }) {
 
       const matchesCategory = selectedCategory === 'WSZYSTKIE' || item.category?.name === selectedCategory
       const q = searchQuery.toLowerCase()
+      const name = (item.name || '').toLowerCase()
       const matchesSearch =
-        item.name.toLowerCase().includes(q) ||
+        name.includes(q) ||
         (item.brand && item.brand.toLowerCase().includes(q)) ||
         (item.description && item.description.toLowerCase().includes(q))
 
@@ -179,8 +157,8 @@ function HomeCatalog({ currentUser, handleLogout, cartCount }) {
     return [...filtered].sort((a, b) => {
       if (sortBy === 'PRICE_ASC') return Number(a.price) - Number(b.price)
       if (sortBy === 'PRICE_DESC') return Number(b.price) - Number(a.price)
-      if (sortBy === 'NAME_ASC') return a.name.localeCompare(b.name, 'pl')
-      if (sortBy === 'NAME_DESC') return b.name.localeCompare(a.name, 'pl')
+      if (sortBy === 'NAME_ASC') return (a.name || '').localeCompare(b.name || '', 'pl')
+      if (sortBy === 'NAME_DESC') return (b.name || '').localeCompare(a.name || '', 'pl')
       return 0
     })
   }, [items, mainType, selectedCategory, searchQuery, sortBy])
@@ -588,12 +566,8 @@ function HomeCatalog({ currentUser, handleLogout, cartCount }) {
                   <div>
                     <div style={{ position: 'relative', height: '180px', backgroundColor: '#f1f5f9', borderBottom: `1px solid ${THEME.borderDivider}` }}>
                       <img
-                        src={
-                          item.imageUrl?.startsWith('http') || item.imageUrl?.startsWith('data:')
-                            ? item.imageUrl
-                            : `http://localhost:8080${item.imageUrl}`
-                        }
-                        alt={item.name}
+                        src={resolveImgUrl(item.imageUrl, 'https://placehold.co/400x260/f1f5f9/475569?text=GardenBooking')}
+                        alt={item.name || 'Oferta'}
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         onError={(e) => { e.target.src = 'https://placehold.co/400x260/f1f5f9/475569?text=GardenBooking' }}
                       />
@@ -635,7 +609,7 @@ function HomeCatalog({ currentUser, handleLogout, cartCount }) {
                         {item.category?.name}
                       </div>
                       <h3 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem', color: THEME.textDark }}>
-                        {item.name.replace(/^Usługa:\s*/i, '')}
+                        {cleanItemName(item.name)}
                       </h3>
                       <p style={{ color: THEME.textMuted, fontSize: '0.84rem', lineHeight: 1.45, margin: 0 }}>
                         {item.description}
@@ -713,12 +687,10 @@ export default function App() {
   })
 
   const updateCartForCurrentUser = (updater) => {
-    setCartItems((prev) => {
-      const nextCart = typeof updater === 'function' ? updater(prev) : updater
-      const key = getCartKeyForUser(currentUser)
-      localStorage.setItem(key, JSON.stringify(nextCart))
-      return nextCart
-    })
+    const nextCart = typeof updater === 'function' ? updater(cartItems) : updater
+    const key = getCartKeyForUser(currentUser)
+    localStorage.setItem(key, JSON.stringify(nextCart))
+    setCartItems(nextCart)
   }
 
   // Po zalogowaniu (lub aktualizacji profilu): zapisuje użytkownika
@@ -817,6 +789,7 @@ export default function App() {
               />
             }
           />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
 

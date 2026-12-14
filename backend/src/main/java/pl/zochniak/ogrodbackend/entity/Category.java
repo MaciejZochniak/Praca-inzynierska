@@ -31,7 +31,7 @@ public class Category {
     private LocalDateTime createdAt;
     
     @JsonIgnore
-    @OneToMany (mappedBy = "category", cascade = CascadeType.ALL)
-    @Builder .Default
+    @OneToMany(mappedBy = "category", cascade = CascadeType.ALL)
+    @Builder.Default
     private List<Item> items = new ArrayList<>();
 }

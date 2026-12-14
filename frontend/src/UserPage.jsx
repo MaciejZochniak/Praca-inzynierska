@@ -35,21 +35,7 @@ import {
   Legend
 } from 'recharts'
 import logoImage from './assets/GardenBookingLogo.png'
-
-const API_BASE = 'http://localhost:8080'
-
-const THEME = {
-  primary: '#556B2F',
-  accent: '#8FA31E',
-  serviceLine: '#D97706',
-  textDark: '#1e293b',
-  textMuted: '#64748b',
-  white: '#ffffff',
-  bgSoft: '#f8fafc',
-  borderDefault: '#cbd5e1',
-  borderHover: '#475569',
-  borderDivider: '#e2e8f0'
-}
+import { API_BASE, THEME, isServiceItem, resolveImgUrl as resolveSharedImgUrl, authHeaders, parseJsonSafe } from './api'
 
 const MONTH_NAMES_SHORT = [
   'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
@@ -61,9 +47,7 @@ function formatPlPercent(val) {
 }
 
 function resolveImgUrl(url) {
-  if (!url) return 'https://placehold.co/120x80/f8fafc/475569?text=Brak'
-  if (url.startsWith('http') || url.startsWith('data:')) return url
-  return `${API_BASE}${url}`
+  return resolveSharedImgUrl(url, 'https://placehold.co/120x80/f8fafc/475569?text=Brak')
 }
 
 function isServiceReservation(res) {
@@ -81,15 +65,7 @@ function isServiceReservation(res) {
 }
 
 function isServiceCatalogItem(item) {
-  if (!item) return false
-  const name = (item.name || '').toLowerCase()
-  const catDesc = (item.category?.description || '').toLowerCase()
-  const catId = item.category?.id || 0
-  return (
-    name.startsWith('usługa:') ||
-    catDesc.includes('usług') ||
-    (catId >= 10 && catId < 50)
-  )
+  return isServiceItem(item)
 }
 
 function isConsultationRecord(res) {
@@ -338,7 +314,19 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     password: ''
   })
   const [profileMsg, setProfileMsg] = useState(null)
+  const [actionError, setActionError] = useState(null)
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (currentUser) {
+      setFormData((prev) => ({
+        ...prev,
+        firstName: currentUser.firstName || '',
+        lastName: currentUser.lastName || '',
+        phoneNumber: currentUser.phoneNumber || ''
+      }))
+    }
+  }, [currentUser])
 
   const [reservations, setReservations] = useState([])
   const [resLoading, setResLoading] = useState(false)
@@ -367,7 +355,8 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     setAdminHistoryError(null)
     try {
       const res = await fetch(
-        `${API_BASE}/api/reservations/admin/history?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`
+        `${API_BASE}/api/reservations/admin/history?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
+        { headers: authHeaders() }
       )
       if (!res.ok) throw new Error('Błąd pobierania historii zleceń')
       const data = await res.json()
@@ -396,11 +385,11 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
     if (isAdmin) {
       Promise.all([
-        fetch(`${API_BASE}/api/reservations/admin/current`).then((res) => {
+        fetch(`${API_BASE}/api/reservations/admin/current`, { headers: authHeaders() }).then((res) => {
           if (!res.ok) throw new Error('Błąd pobierania')
           return res.json()
         }),
-        fetch(`${API_BASE}/api/reservations/employees`)
+        fetch(`${API_BASE}/api/reservations/employees`, { headers: authHeaders() })
           .then((res) => (res.ok ? res.json() : []))
           .catch(() => [])
       ])
@@ -426,7 +415,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       ? `${API_BASE}/api/reservations/schedule/${uid}`
       : `${API_BASE}/api/reservations/user/${uid}`
 
-    fetch(url)
+    fetch(url, { headers: authHeaders() })
       .then((res) => {
         if (!res.ok) throw new Error('Błąd pobierania')
         return res.json()
@@ -462,7 +451,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const fetchAnalyticsData = async () => {
     setAnalyticsLoading(true)
     try {
-      const res = await fetch(`${API_BASE}/api/analytics`)
+      const res = await fetch(`${API_BASE}/api/analytics`, { headers: authHeaders() })
       if (!res.ok) throw new Error('Błąd pobierania analityki')
       const data = await res.json()
       const list = Array.isArray(data) ? data : []
@@ -501,16 +490,22 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   }, [activeTab, currentUser, isAdmin, isEmployee])
 
   const handleEmployeeStatusUpdate = async (reservationId, newStatus) => {
+    setActionError(null)
     try {
       const res = await fetch(
         `${API_BASE}/api/reservations/${reservationId}/status?status=${newStatus}`,
-        { method: 'PATCH' }
+        { method: 'PATCH', headers: authHeaders() }
       )
-      if (res.ok) {
-        fetchReservationsOrSchedule()
+      if (!res.ok) {
+        const data = await parseJsonSafe(res)
+        setActionError(data.message || 'Nie udało się zaktualizować statusu zlecenia.')
+        return false
       }
+      fetchReservationsOrSchedule()
+      return true
     } catch {
-      // ignoruj
+      setActionError('Błąd połączenia przy aktualizacji statusu.')
+      return false
     }
   }
 
@@ -518,23 +513,29 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     e.preventDefault()
     if (!activeConsultation) return
     setConsultSaving(true)
+    setActionError(null)
 
     const cid = activeConsultation.id || activeConsultation.reservationId
     try {
       const res = await fetch(`${API_BASE}/api/reservations/${cid}/confirm-consultation`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           agreedPrice: Number(consultForm.agreedPrice),
           estimatedDuration: consultForm.estimatedDuration,
           details: consultForm.details
         })
       })
-      if (res.ok) {
-        setActiveConsultation(null)
-        setConsultForm({ agreedPrice: '', estimatedDuration: '1 dzień (ok. 6 godz.)', details: '' })
-        fetchReservationsOrSchedule()
+      if (!res.ok) {
+        const data = await parseJsonSafe(res)
+        setActionError(data.message || 'Nie udało się zapisać ustaleń konsultacji.')
+        return
       }
+      setActiveConsultation(null)
+      setConsultForm({ agreedPrice: '', estimatedDuration: '1 dzień (ok. 6 godz.)', details: '' })
+      fetchReservationsOrSchedule()
+    } catch {
+      setActionError('Błąd połączenia z serwerem przy zatwierdzaniu konsultacji.')
     } finally {
       setConsultSaving(false)
     }
@@ -583,6 +584,11 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const handleOfferImageFileChange = (e) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (file.size > 2 * 1024 * 1024) {
+      setActionError('Plik zdjęcia nie może przekraczać 2 MB.')
+      return
+    }
+    setActionError(null)
     const reader = new FileReader()
     reader.onloadend = () => {
       if (typeof reader.result === 'string') {
@@ -596,6 +602,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     e.preventDefault()
     if (!offerFormMode) return
     setOfferSaving(true)
+    setActionError(null)
 
     const isEdit = offerFormMode.mode === 'EDIT' && offerFormData.id
     const url = isEdit
@@ -608,7 +615,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     try {
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           itemType: offerFormMode.itemType,
           categoryId: isCreatingNewCategory ? null : Number(offerFormData.categoryId),
@@ -621,10 +628,15 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
           imageUrl: offerFormData.imageUrl
         })
       })
-      if (res.ok) {
-        setOfferFormMode(null)
-        fetchCatalogAndCategories()
+      if (!res.ok) {
+        const data = await parseJsonSafe(res)
+        setActionError(data.message || 'Nie udało się zapisać oferty.')
+        return
       }
+      setOfferFormMode(null)
+      fetchCatalogAndCategories()
+    } catch {
+      setActionError('Błąd połączenia z serwerem przy zapisywaniu oferty.')
     } finally {
       setOfferSaving(false)
     }
@@ -632,16 +644,21 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
   const handleDeleteOfferConfirm = async () => {
     if (!confirmDeleteOffer) return
+    setActionError(null)
     try {
       const res = await fetch(`${API_BASE}/api/items/${confirmDeleteOffer.id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: authHeaders()
       })
-      if (res.ok) {
-        setConfirmDeleteOffer(null)
-        fetchCatalogAndCategories()
+      if (!res.ok) {
+        const data = await parseJsonSafe(res)
+        setActionError(data.message || 'Nie udało się usunąć oferty.')
+        return
       }
-    } catch {
       setConfirmDeleteOffer(null)
+      fetchCatalogAndCategories()
+    } catch {
+      setActionError('Błąd połączenia z serwerem przy usuwaniu oferty.')
     }
   }
 
@@ -660,11 +677,11 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     try {
       const res = await fetch(`${API_BASE}/api/auth/profile/${uid}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(formData)
       })
 
-      const data = await res.json()
+      const data = await parseJsonSafe(res)
       if (res.ok) {
         setProfileMsg({ type: 'success', text: 'Zaktualizowano pomyślnie.' })
         setEditingField(null)
@@ -681,8 +698,6 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     }
   }
 
-  const now = new Date()
-
   const filteredClientReservations = useMemo(() => {
     return reservations.filter((r) => {
       if (reservationCategory === 'ALL') return true
@@ -694,18 +709,20 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   }, [reservations, reservationCategory])
 
   const activeReservations = useMemo(() => {
+    const now = new Date()
     return filteredClientReservations.filter((r) => {
       const end = new Date(r.endDate || r.endTime)
       return (isNaN(end) || end >= now) && r.status !== 'CANCELLED' && r.status !== 'COMPLETED'
     })
-  }, [filteredClientReservations, now])
+  }, [filteredClientReservations])
 
   const historyReservations = useMemo(() => {
+    const now = new Date()
     return filteredClientReservations.filter((r) => {
       const end = new Date(r.endDate || r.endTime)
       return (!isNaN(end) && end < now) || r.status === 'CANCELLED' || r.status === 'COMPLETED'
     })
-  }, [filteredClientReservations, now])
+  }, [filteredClientReservations])
 
   const allStaffTaskRows = useMemo(
     () => mapReservationsToStaffRows(reservations),
@@ -1021,8 +1038,9 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const handleRebook = (res) => {
     if (onRebookItem) {
       onRebookItem({ id: res.itemId, name: res.itemName })
+    } else {
+      navigate('/')
     }
-    navigate('/')
   }
 
   if (!currentUser) return null
@@ -2306,7 +2324,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
                 {!analyticsLoading && analyticsRows.length === 0 && (
                   <p style={{ color: THEME.textMuted, fontSize: '0.85rem' }}>
-                    Brak danych analitycznych w bazie. Upewnij się, że tabela equipment_analytics została zasilona.
+                    Brak danych analitycznych do wyświetlenia.
                   </p>
                 )}
 
@@ -2967,6 +2985,11 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
             </p>
 
             <form onSubmit={handleConfirmConsultationSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {actionError && (
+                <div style={{ padding: '0.6rem 0.8rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '4px', fontSize: '0.82rem' }}>
+                  {actionError}
+                </div>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
@@ -3239,10 +3262,16 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                 </div>
               </div>
 
+              {actionError && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.6rem 0.8rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '4px', fontSize: '0.82rem' }}>
+                  {actionError}
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '0.25rem' }}>
                 <button
                   type="button"
-                  onClick={() => setOfferFormMode(null)}
+                  onClick={() => { setOfferFormMode(null); setActionError(null) }}
                   style={{
                     padding: '9px 16px',
                     borderRadius: '4px',
@@ -3309,10 +3338,16 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
             <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.88rem', lineHeight: 1.5, color: THEME.textMuted }}>
               {confirmAction.message}
             </p>
+            {actionError && (
+              <div style={{ marginBottom: '0.85rem', padding: '0.6rem 0.8rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '4px', fontSize: '0.82rem' }}>
+                {actionError}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => setConfirmAction(null)}
+                aria-label="Anuluj"
+                onClick={() => { setConfirmAction(null); setActionError(null) }}
                 style={{
                   padding: '8px 14px',
                   borderRadius: '4px',
@@ -3324,13 +3359,13 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                   cursor: 'pointer'
                 }}
               >
-                <ArrowLeft size={18} />
+                Anuluj
               </button>
               <button
                 type="button"
                 onClick={async () => {
-                  await handleEmployeeStatusUpdate(confirmAction.resId, confirmAction.nextStatus)
-                  setConfirmAction(null)
+                  const ok = await handleEmployeeStatusUpdate(confirmAction.resId, confirmAction.nextStatus)
+                  if (ok) setConfirmAction(null)
                 }}
                 style={{
                   padding: '8px 16px',
@@ -3382,10 +3417,16 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
             <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.88rem', lineHeight: 1.5, color: THEME.textMuted }}>
               Czy na pewno chcesz trwale usunąć ofertę <strong>„{(confirmDeleteOffer.name || '').replace(/^Usługa:\s*/i, '')}”</strong> z katalogu?
             </p>
+            {actionError && (
+              <div style={{ marginBottom: '0.85rem', padding: '0.6rem 0.8rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', borderRadius: '4px', fontSize: '0.82rem' }}>
+                {actionError}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => setConfirmDeleteOffer(null)}
+                aria-label="Anuluj"
+                onClick={() => { setConfirmDeleteOffer(null); setActionError(null) }}
                 style={{
                   padding: '8px 14px',
                   borderRadius: '4px',
@@ -3397,7 +3438,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                   cursor: 'pointer'
                 }}
               >
-                <ArrowLeft size={18} />
+                Anuluj
               </button>
               <button
                 type="button"
@@ -3562,6 +3603,7 @@ function ReservationResponsiveView({ items, showPayment, showRebook, onRebook })
       <div className="res-mobile-cards" style={{ padding: '0.75rem' }}>
         {items.map((r) => {
           const isService = isServiceReservation(r)
+          const isConsult = isConsultationRecord(r)
           const statusCfg = getStatusConfig(r.status, isService)
           const StatusIcon = statusCfg.Icon
           const rawName = r.itemName || `Zamówienie #${r.id || r.reservationId}`
@@ -3582,7 +3624,7 @@ function ReservationResponsiveView({ items, showPayment, showRebook, onRebook })
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ padding: '2px 7px', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 600, backgroundColor: THEME.white, border: `1px solid ${THEME.borderDefault}` }}>
-                  {isService ? 'Usługa' : 'Sprzęt'}
+                  {isConsult ? 'Konsultacja' : isService ? 'Usługa' : 'Sprzęt'}
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 7px', borderRadius: '4px', fontSize: '0.72rem', fontWeight: 700, backgroundColor: statusCfg.bg, color: statusCfg.color, border: `1px solid ${statusCfg.border}` }}>
                   <StatusIcon size={12} />
@@ -3592,7 +3634,7 @@ function ReservationResponsiveView({ items, showPayment, showRebook, onRebook })
 
               <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{cleanName}</div>
               <div style={{ fontSize: '0.78rem', color: THEME.textMuted }}>
-                {formatDateShort(r.startDate)} | <strong>{r.totalPrice} zł</strong>
+                {isConsult ? formatDateTimeShort(r.startDate) : formatDateShort(r.startDate)} | <strong>{isConsult ? 'Wycena po rozmowie' : `${r.totalPrice} zł`}</strong>
               </div>
               {showRebook && r.itemId && (
                 <button

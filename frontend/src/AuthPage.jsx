@@ -1,17 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import logoImage from './assets/GardenBookingLogo.png'
-
-const THEME = {
-  primary: '#556B2F',
-  accent: '#8FA31E',
-  surface: '#f8fafc',
-  textDark: '#1e293b',
-  textMuted: '#64748b',
-  white: '#ffffff',
-  borderDefault: '#cbd5e1',
-  borderDivider: '#e2e8f0'
-}
+import { API_BASE, THEME, parseJsonSafe } from './api'
 
 export default function AuthPage({ onLoginSuccess }) {
   const [searchParams] = useSearchParams()
@@ -44,15 +34,18 @@ export default function AuthPage({ onLoginSuccess }) {
     setLoading(true)
 
     const endpoint = authMode === 'LOGIN' ? '/api/auth/login' : '/api/auth/register'
+    const payload = authMode === 'LOGIN'
+      ? { email: form.email, password: form.password }
+      : form
 
     try {
-      const res = await fetch(`http://localhost:8080${endpoint}`, {
+      const res = await fetch(`${API_BASE}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
+        body: JSON.stringify(payload)
       })
 
-      const data = await res.json()
+      const data = await parseJsonSafe(res)
       if (!res.ok) {
         throw new Error(data.message || 'Błąd autoryzacji')
       }

@@ -2,19 +2,13 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingBag, CreditCard, PhoneCall } from 'lucide-react'
 import logoImg from './assets/GardenBookingLogo.png'
+import { API_BASE, THEME, isServiceItem, cleanItemName, resolveImgUrl, authHeaders, parseJsonSafe } from './api'
 
-const API_BASE = 'http://localhost:8080'
-
-const THEME = {
-  primary: '#556B2F',
-  accent: '#8FA31E',
-  textDark: '#1e293b',
-  textMuted: '#64748b',
-  white: '#ffffff',
-  surface: '#f8fafc',
-  borderDefault: '#cbd5e1',
-  borderHover: '#475569',
-  borderDivider: '#e2e8f0'
+function toLocalDateStr(date) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 const MONTH_NAMES = [
@@ -91,6 +85,13 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
   }
 
   useEffect(() => {
+    setStartDate('')
+    setEndDate('')
+    setShowActionSection(false)
+    setShowCheckoutForm(false)
+    setCartNotice(null)
+    setSubmitStatus({ loading: false, error: null, success: null })
+    setError(null)
     fetchItemAndAvailability()
   }, [id])
 
@@ -103,11 +104,8 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     }
   }, [currentUser])
 
-  const isService = useMemo(() => {
-    if (!item) return false
-    const catId = item.category?.id || 0
-    return catId >= 10 || item.name?.toLowerCase().startsWith('usługa')
-  }, [item])
+  const todayStr = toLocalDateStr(new Date())
+  const isService = useMemo(() => isServiceItem(item), [item])
 
   const totalQuantity = item?.quantity ?? 1
 
@@ -156,14 +154,15 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
         day,
         dateStr,
         freeCount,
+        isPast: dateStr < todayStr,
         isFull: freeCount === 0
       })
     }
     return days
-  }, [currentMonth, reservations, totalQuantity])
+  }, [currentMonth, reservations, totalQuantity, todayStr])
 
   const handleDayClick = (dayObj) => {
-    if (!dayObj || dayObj.isFull) return
+    if (!dayObj || dayObj.isFull || dayObj.isPast) return
     setCartNotice(null)
 
     if (!startDate || (startDate && endDate)) {
@@ -182,20 +181,21 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
   const rangeConflict = useMemo(() => {
     if (!startDate) return false
     const effectiveEnd = endDate || startDate
-    const start = new Date(startDate)
-    const end = new Date(effectiveEnd)
-    if (end < start) return true
+    if (effectiveEnd < startDate || startDate < todayStr) return true
 
-    const cur = new Date(start)
+    const [sy, sm, sd] = startDate.split('-').map(Number)
+    const [ey, em, ed] = effectiveEnd.split('-').map(Number)
+    const cur = new Date(sy, sm - 1, sd)
+    const end = new Date(ey, em - 1, ed)
+
     while (cur <= end) {
-      const dStr = cur.toISOString().slice(0, 10)
-      if (getBusyCountForDay(dStr) >= totalQuantity) {
+      if (getBusyCountForDay(toLocalDateStr(cur)) >= totalQuantity) {
         return true
       }
       cur.setDate(cur.getDate() + 1)
     }
     return false
-  }, [startDate, endDate, reservations, totalQuantity])
+  }, [startDate, endDate, reservations, totalQuantity, todayStr])
 
   const priceSummary = useMemo(() => {
     if (!item || !startDate) return null
@@ -264,12 +264,10 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     try {
       const res = await fetch(`${API_BASE}/api/reservations`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload)
       })
-      const text = await res.text()
-      let data = {}
-      try { data = JSON.parse(text) } catch { data = { message: text } }
+      const data = await parseJsonSafe(res)
 
       if (!res.ok) throw new Error(data.message || 'Nie udało się utworzyć rezerwacji.')
 
@@ -296,9 +294,9 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     const fullName = `${firstName} ${lastName}`.trim()
 
     // Tworzymy 30-minutowe okno konsultacji telefonicznej w wybranej dacie i godzinie
-    const [hh, mm] = consultTime.split(':').map(Number)
-    const endH = mm === 30 ? String(hh + 1).padStart(2, '0') : String(hh).padStart(2, '0')
-    const endM = mm === 30 ? '00' : '30'
+    const [hh] = consultTime.split(':').map(Number)
+    const endH = String(hh).padStart(2, '0')
+    const endM = '30'
 
     const notes = `KONSULTACJA TELEFONICZNA | Godzina: ${consultTime} | Powierzchnia ogrodu: ${gardenArea} m²${serviceNotes ? ` | Uwagi: ${serviceNotes}` : ''}`
 
@@ -320,12 +318,10 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     try {
       const res = await fetch(`${API_BASE}/api/reservations`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload)
       })
-      const text = await res.text()
-      let data = {}
-      try { data = JSON.parse(text) } catch { data = { message: text } }
+      const data = await parseJsonSafe(res)
 
       if (!res.ok) throw new Error(data.message || 'Nie udało się umówić konsultacji.')
 
@@ -361,7 +357,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     )
   }
 
-  const cleanItemName = item.name.replace(/^Usługa:\s*/i, '')
+  const displayItemName = cleanItemName(item.name)
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#f1f5f9', color: THEME.textDark, fontFamily: 'system-ui, -apple-system, sans-serif' }}>
@@ -445,8 +441,8 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
             backgroundColor: THEME.surface
           }}>
             <img
-              src={item.imageUrl?.startsWith('http') || item.imageUrl?.startsWith('data:') ? item.imageUrl : `http://localhost:8080${item.imageUrl}`}
-              alt={item.name}
+              src={resolveImgUrl(item.imageUrl, 'https://placehold.co/600x400/f8fafc/475569?text=GardenBooking')}
+              alt={item.name || 'Oferta'}
               onError={(e) => { e.target.src = 'https://placehold.co/600x400/f8fafc/475569?text=GardenBooking' }}
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
@@ -454,7 +450,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
 
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: THEME.textDark, margin: '0 0 6px 0', lineHeight: 1.25 }}>
-              {cleanItemName}
+              {displayItemName}
             </h1>
 
             {!isService && item.brand && (
@@ -608,6 +604,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                   </label>
                   <input
                     type="date"
+                    min={todayStr}
                     required
                     value={consultDate}
                     onChange={(e) => setConsultDate(e.target.value)}
@@ -812,13 +809,13 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                       height: '62px',
                       borderRadius: '4px',
                       border: isSelected ? `2px solid ${THEME.textDark}` : `1px solid ${THEME.borderDefault}`,
-                      backgroundColor: isSelected ? '#e2e8f0' : dayObj.isFull ? '#f8fafc' : THEME.white,
-                      color: dayObj.isFull ? '#94a3b8' : THEME.textDark,
+                      backgroundColor: isSelected ? '#e2e8f0' : (dayObj.isFull || dayObj.isPast) ? '#f8fafc' : THEME.white,
+                      color: (dayObj.isFull || dayObj.isPast) ? '#94a3b8' : THEME.textDark,
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      cursor: dayObj.isFull ? 'not-allowed' : 'pointer',
+                      cursor: (dayObj.isFull || dayObj.isPast) ? 'not-allowed' : 'pointer',
                       userSelect: 'none',
                       overflow: 'hidden'
                     }}
@@ -838,8 +835,8 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                       {dayObj.day}
                     </span>
 
-                    <span style={{ position: 'relative', zIndex: 1, fontSize: '0.68rem', color: dayObj.isFull ? '#94a3b8' : THEME.textMuted, marginTop: '2px' }}>
-                      {dayObj.isFull ? 'brak' : formatAvailableLabel(dayObj.freeCount)}
+                    <span style={{ position: 'relative', zIndex: 1, fontSize: '0.68rem', color: (dayObj.isFull || dayObj.isPast) ? '#94a3b8' : THEME.textMuted, marginTop: '2px' }}>
+                      {dayObj.isPast ? 'minął' : dayObj.isFull ? 'brak' : formatAvailableLabel(dayObj.freeCount)}
                     </span>
                   </div>
                 )
@@ -892,7 +889,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                     if (onAddToCart) {
                       onAddToCart({
                         itemId: item.id,
-                        name: cleanItemName,
+                        name: displayItemName,
                         brand: item.brand,
                         imageUrl: item.imageUrl,
                         startDate,
