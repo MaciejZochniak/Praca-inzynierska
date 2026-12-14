@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
 import logoImage from './assets/GardenBookingLogo.png'
 import { API_BASE, parseJsonSafe } from './api'
 
@@ -54,7 +55,9 @@ export default function AuthPage({ onLoginSuccess }) {
           <img src={logoImage} alt="GardenBooking" className="brand-logo" />
           <span className="brand-title">Garden<span className="brand-accent">Booking</span></span>
         </Link>
-        <Link to="/" className="btn btn-sm">Wróć do strony głównej</Link>
+        <Link to="/" className="btn btn-sm" title="Strona główna">
+          <ArrowLeft size={15} /> <span className="hide-mobile">Strona główna</span>
+        </Link>
       </nav>
 
       <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>

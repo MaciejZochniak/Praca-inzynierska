@@ -19,6 +19,8 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--bg-page);
   color: var(--text-dark);
   font-family: system-ui, -apple-system, sans-serif;
@@ -27,6 +29,7 @@ html, body {
 
 #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -35,6 +38,8 @@ html, body {
 .page-shell {
   min-height: 100vh;
   width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background-color: var(--bg-page);
   color: var(--text-dark);
   display: flex;
@@ -77,6 +82,7 @@ html, body {
 .container {
   max-width: 1180px;
   width: 100%;
+  min-width: 0;
   margin: 2rem auto;
   padding: 0 1rem 3rem 1rem;
 }
@@ -86,6 +92,8 @@ html, body {
   border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .box {
@@ -93,6 +101,8 @@ html, body {
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 1rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tabs-bar {
@@ -195,7 +205,9 @@ html, body {
 
 .table-scroll {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -228,6 +240,8 @@ html, body {
   border-radius: 4px;
   overflow: hidden;
   background-color: #ffffff;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .section-header {
@@ -310,13 +324,13 @@ html, body {
 
 .grid-auto {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: 0.75rem;
 }
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 1rem;
 }
 
@@ -366,11 +380,76 @@ html, body {
   border-color: #475569;
 }
 
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calendar-day {
+  height: 60px;
+  padding: 2px;
+  min-width: 0;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.data-table.compact th,
+.data-table.compact td {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.data-table.compact th {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 @media (max-width: 768px) {
+  .navbar {
+    padding: 0 0.75rem;
+  }
+  .brand-logo {
+    height: 32px;
+  }
+  .brand-title {
+    font-size: 1.05rem;
+  }
+  .container {
+    margin: 0.75rem auto;
+    padding: 0 0.5rem 2rem;
+  }
   .panel-body {
-    padding: 1rem;
+    padding: 0.65rem;
+  }
+  .box {
+    padding: 0.65rem;
+  }
+  .calendar-grid {
+    gap: 3px;
+  }
+  .calendar-day {
+    height: 52px;
+    font-size: 0.8rem;
+  }
+  .tab-btn {
+    padding: 11px 6px;
+    font-size: 0.8rem;
+    gap: 5px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 7px 4px;
+    font-size: 0.73rem;
+    white-space: normal;
+  }
+  .data-table.compact th {
+    font-size: 0.66rem;
   }
   .hide-mobile {
-    display: none;
+    display: none !important;
   }
 }

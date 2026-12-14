@@ -50,13 +50,13 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
             <img src={logoImage} alt="GardenBooking" className="brand-logo" />
             <span className="brand-title">Garden<span className="brand-accent">Booking</span></span>
           </Link>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+          <span className="hide-mobile" style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
             / {isAdmin ? 'Panel administratora' : isEmployee ? 'Panel pracownika' : 'Panel klienta'}
           </span>
         </div>
 
-        <Link to="/" className="btn btn-sm">
-          <ArrowLeft size={16} /> Strona główna
+        <Link to="/" className="btn btn-sm" title="Strona główna">
+          <ArrowLeft size={16} /> <span className="hide-mobile">Strona główna</span>
         </Link>
       </nav>
 

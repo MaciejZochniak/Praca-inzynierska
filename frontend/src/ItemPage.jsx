@@ -236,7 +236,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
         </Link>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button type="button" className="btn btn-sm" onClick={() => navigate('/cart')}><ShoppingBag size={15} /> Koszyk ({cartCount})</button>
-          <button type="button" className="btn btn-sm" onClick={() => navigate('/')}><ArrowLeft size={15} /> Wróć</button>
+          <button type="button" className="btn btn-sm" title="Wróć" onClick={() => navigate('/')}><ArrowLeft size={15} /> <span className="hide-mobile">Wróć</span></button>
         </div>
       </nav>
 
@@ -319,7 +319,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
         )}
 
         {showActionSection && !isService && (
-          <div ref={actionSectionRef} className="card" style={{ padding: '1.75rem' }}>
+          <div ref={actionSectionRef} className="card panel-body">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <h2 style={{ fontSize: '1.15rem', margin: 0 }}>Wybierz termin wypożyczenia</h2>
@@ -332,13 +332,13 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px', textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '6px' }}>
+            <div className="calendar-grid" style={{ textAlign: 'center', fontSize: '0.78rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '6px' }}>
               {DAY_NAMES.map((d) => <div key={d}>{d}</div>)}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px' }}>
+            <div className="calendar-grid">
               {calendarDays.map((dayObj, idx) => {
-                if (!dayObj) return <div key={`e-${idx}`} style={{ height: '60px' }} />
+                if (!dayObj) return <div key={`e-${idx}`} style={{ height: '52px' }} />
                 const isSelected = startDate === dayObj.dateStr || endDate === dayObj.dateStr || (startDate && endDate && dayObj.dateStr > startDate && dayObj.dateStr < endDate)
                 const disabled = dayObj.isFull || dayObj.isPast
 
@@ -346,24 +346,19 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                   <button
                     key={dayObj.dateStr}
                     type="button"
+                    className="calendar-day"
                     disabled={disabled}
                     onClick={() => handleDayClick(dayObj)}
                     style={{
-                      height: '60px',
-                      borderRadius: '4px',
                       border: isSelected ? `2px solid ${THEME.textDark}` : `1px solid ${THEME.borderDefault}`,
                       backgroundColor: isSelected ? '#e2e8f0' : disabled ? THEME.surface : '#ffffff',
                       color: disabled ? '#94a3b8' : THEME.textDark,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
                       cursor: disabled ? 'not-allowed' : 'pointer'
                     }}
                   >
                     <span style={{ fontWeight: 700, textDecoration: dayObj.isFull ? 'line-through' : 'none' }}>{dayObj.day}</span>
-                    <span style={{ fontSize: '0.68rem', color: disabled ? '#94a3b8' : THEME.textMuted }}>
-                      {dayObj.isPast ? 'minął' : dayObj.isFull ? 'brak' : `${dayObj.freeCount} wolne`}
+                    <span style={{ fontSize: '0.62rem', color: disabled ? '#94a3b8' : THEME.textMuted, lineHeight: 1.1 }}>
+                      {dayObj.isPast ? 'minął' : dayObj.isFull ? 'brak' : `${dayObj.freeCount} wol.`}
                     </span>
                   </button>
                 )

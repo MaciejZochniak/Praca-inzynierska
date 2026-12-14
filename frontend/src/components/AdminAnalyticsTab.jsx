@@ -39,12 +39,12 @@ function UtilizationTable({ title, rows }) {
         {title} ({rows.length})
       </div>
       <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table compact">
           <thead>
             <tr>
               <th>Nazwa</th>
-              <th>Śr. godziny / mies.</th>
-              <th style={{ textAlign: 'right' }}>Śr. utylizacja roczna</th>
+              <th>Śr. godz. / mies.</th>
+              <th style={{ textAlign: 'right' }}>Utylizacja</th>
             </tr>
           </thead>
           <tbody>
@@ -54,8 +54,8 @@ function UtilizationTable({ title, rows }) {
                   <div style={{ fontWeight: 700 }}>{s.itemName}</div>
                   <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{s.categoryName}</div>
                 </td>
-                <td style={{ color: THEME.textMuted, whiteSpace: 'nowrap' }}>{s.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.</td>
-                <td style={{ textAlign: 'right', fontWeight: 800, whiteSpace: 'nowrap' }}>{s.avgUtil.toFixed(1).replace('.', ',')}%</td>
+                <td style={{ color: THEME.textMuted }}>{s.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.</td>
+                <td style={{ textAlign: 'right', fontWeight: 800 }}>{s.avgUtil.toFixed(1).replace('.', ',')}%</td>
               </tr>
             ))}
           </tbody>
@@ -258,13 +258,13 @@ export default function AdminAnalyticsTab() {
           </div>
         </div>
         <div className="table-scroll">
-          <table className="data-table">
+          <table className="data-table compact">
             <thead>
               <tr>
-                <th>Pozycja z oferty</th>
+                <th>Pozycja</th>
                 <th>Zasoby</th>
-                <th>Prognoza (przedział)</th>
-                <th>Prognozowane obciążenie</th>
+                <th>Prognoza</th>
+                <th style={{ textAlign: 'right' }}>Obciążenie</th>
               </tr>
             </thead>
             <tbody>
@@ -272,21 +272,21 @@ export default function AdminAnalyticsTab() {
                 <tr key={row.id}>
                   <td>
                     <div style={{ fontWeight: 700 }}>{cleanItemName(row.itemName)}</div>
-                    <div style={{ fontSize: '0.74rem', color: THEME.textMuted }}>{row.categoryName}</div>
+                    <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{row.categoryName}</div>
                   </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td>
                     <strong>{row.units}</strong> {row.service ? 'ekipy' : 'szt.'}
-                    <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>pojemność: {row.capacity} zam./mies.</div>
+                    <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>max {row.capacity}/mies.</div>
                   </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
+                  <td>
                     <strong>{row.forecastedDemand} zam.</strong>
-                    <div style={{ fontSize: '0.73rem', color: THEME.textMuted }}>przedział: {row.rangeLabel} zam.</div>
+                    <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>({row.rangeLabel})</div>
                   </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 800, color: row.isHighLoad ? '#b91c1c' : THEME.textDark }}>
-                      {row.loadPct}% {row.isHighLoad && <AlertTriangle size={15} color="#b91c1c" />}
+                  <td style={{ textAlign: 'right' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 800, color: row.isHighLoad ? '#b91c1c' : THEME.textDark }}>
+                      {row.loadPct}% {row.isHighLoad && <AlertTriangle size={14} color="#b91c1c" />}
                     </span>
-                    <span style={{ fontSize: '0.76rem', color: THEME.textMuted, marginLeft: '6px' }}>({row.forecastedDemand}/{row.capacity})</span>
+                    <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>({row.forecastedDemand}/{row.capacity})</div>
                   </td>
                 </tr>
               ))}
