@@ -37,6 +37,26 @@ public interface ReservationsRepository extends JpaRepository<Reservations, Long
     );
 
     @Query("SELECT r FROM Reservations r " +
+           "WHERE r.status <> pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.COMPLETED " +
+           "AND r.status <> pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.CANCELLED " +
+           "ORDER BY r.startTime DESC")
+    List<Reservations> findAllCurrentForAdmin();
+
+    @Query("SELECT r FROM Reservations r " +
+           "WHERE r.status IN (" +
+           "  pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.COMPLETED, " +
+           "  pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.CANCELLED, " +
+           "  pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.CONFIRMED" +
+           ") " +
+           "AND ((r.startTime >= :from AND r.startTime <= :to) " +
+           "  OR (r.endTime >= :from AND r.endTime <= :to)) " +
+           "ORDER BY r.startTime DESC")
+    List<Reservations> findHistoryForAdminBetween(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    @Query("SELECT r FROM Reservations r " +
            "WHERE r.itemId.id = :itemId " +
            "AND r.status <> pl.zochniak.ogrodbackend.entity.enums.ReservationStatus.CANCELLED")
     List<Reservations> findActiveByItemId(@Param("itemId") Long itemId);

@@ -22,6 +22,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: password
     ports:
       - "8080:8080"
+    volumes:
+      - ../ml:/app/ml
 
   frontend:
     build: ../frontend

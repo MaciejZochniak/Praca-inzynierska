@@ -18,8 +18,22 @@ import {
   Package,
   BarChart3,
   ExternalLink,
-  Trash2
+  Trash2,
+  TrendingUp,
+  AlertTriangle,
+  Info,
+  Calendar
 } from 'lucide-react'
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend
+} from 'recharts'
 import logoImage from './assets/GardenBookingLogo.png'
 
 const API_BASE = 'http://localhost:8080'
@@ -27,6 +41,7 @@ const API_BASE = 'http://localhost:8080'
 const THEME = {
   primary: '#556B2F',
   accent: '#8FA31E',
+  serviceLine: '#D97706',
   textDark: '#1e293b',
   textMuted: '#64748b',
   white: '#ffffff',
@@ -34,6 +49,15 @@ const THEME = {
   borderDefault: '#cbd5e1',
   borderHover: '#475569',
   borderDivider: '#e2e8f0'
+}
+
+const MONTH_NAMES_SHORT = [
+  'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
+  'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru'
+]
+
+function formatPlPercent(val) {
+  return `${Number(val || 0).toFixed(1).replace('.', ',')}%`
 }
 
 function resolveImgUrl(url) {
@@ -144,6 +168,76 @@ const getPaymentLabel = (r) => {
   return r.status === 'PENDING' ? 'Przy odbiorze' : 'Opłacone'
 }
 
+function getMonthlyCapacityPerUnit(isService) {
+  return isService ? 6 : 8
+}
+
+function getPredictionRange(val) {
+  const v = Number(val || 0)
+  if (v === 0) return '0–1'
+  const low = Math.max(0, v - 1)
+  const high = v + (v >= 8 ? 2 : 1)
+  return `${low}–${high}`
+}
+
+function mapReservationsToStaffRows(list) {
+  const rows = []
+  for (const r of list) {
+    const service = isServiceReservation(r)
+    const isConsult = isConsultationRecord(r)
+
+    if (isConsult) {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-CONSULT`,
+        taskKind: 'CONSULTATION',
+        taskLabel: 'Konsultacja telefoniczna',
+        rawDate: r.startDate,
+        displayDate: formatDateTimeShort(r.startDate),
+        isServiceType: true,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    } else if (service) {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-SERVICE`,
+        taskKind: 'SERVICE',
+        taskLabel: 'Usługa do realizacji',
+        rawDate: r.startDate,
+        displayDate: formatDateShort(r.startDate),
+        isServiceType: true,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    } else {
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-OUT`,
+        taskKind: 'HANDOVER_OUT',
+        taskLabel: 'Wydanie sprzętu',
+        rawDate: r.startDate,
+        displayDate: formatDateShort(r.startDate),
+        isServiceType: false,
+        isDone: r.status === 'CONFIRMED' || r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+      rows.push({
+        ...r,
+        rowKey: `${r.id}-IN`,
+        taskKind: 'HANDOVER_IN',
+        taskLabel: 'Odbiór sprzętu',
+        rawDate: r.endDate,
+        displayDate: formatDateShort(r.endDate),
+        isServiceType: false,
+        isDone: r.status === 'COMPLETED',
+        isCancelled: r.status === 'CANCELLED'
+      })
+    }
+  }
+  return rows
+}
+
 export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -191,18 +285,21 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   const [employeeTaskFilter, setEmployeeTaskFilter] = useState('ALL')
   const [adminEmployeeFilter, setAdminEmployeeFilter] = useState('ALL')
 
-  // Filtry i sortowanie tabeli historii zadań
   const [histSearch, setHistSearch] = useState('')
   const [histType, setHistType] = useState('ALL')
   const [histCategory, setHistCategory] = useState('ALL')
   const [histDateFrom, setHistDateFrom] = useState('')
   const [histDateTo, setHistDateTo] = useState('')
   const [histSortBy, setHistSortBy] = useState('DATE_DESC')
+  const [adminHistoryReservations, setAdminHistoryReservations] = useState([])
+  const [adminHistoryLoading, setAdminHistoryLoading] = useState(false)
+  const [adminHistoryError, setAdminHistoryError] = useState(null)
+  const [appliedHistRange, setAppliedHistRange] = useState(null)
+  const [staffDirectoryNames, setStaffDirectoryNames] = useState([])
 
   const [openCurrentSection, setOpenCurrentSection] = useState(true)
   const [openHistorySection, setOpenHistorySection] = useState(true)
 
-  // Sekcja Oferta (dla Admina)
   const [catalogItems, setCatalogItems] = useState([])
   const [categoriesList, setCategoriesList] = useState([])
   const [offerLoading, setOfferLoading] = useState(false)
@@ -222,6 +319,13 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   })
   const [offerSaving, setOfferSaving] = useState(false)
   const [confirmDeleteOffer, setConfirmDeleteOffer] = useState(null)
+
+  // Sekcja Analiza i Predykcja ML
+  const [analyticsRows, setAnalyticsRows] = useState([])
+  const [analyticsLoading, setAnalyticsLoading] = useState(false)
+  const [selectedForecastMonth, setSelectedForecastMonth] = useState('')
+  const [analyticsTypeFilter, setAnalyticsTypeFilter] = useState('ALL')
+  const [showMethodInfo, setShowMethodInfo] = useState(false)
 
   const [editingField, setEditingField] = useState(null)
   const [isChangingPassword, setIsChangingPassword] = useState(false)
@@ -249,17 +353,78 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
   const [confirmAction, setConfirmAction] = useState(null)
 
+  const fetchAdminHistoryRange = async (fromDate, toDate) => {
+    if (!fromDate || !toDate) {
+      setAdminHistoryError('Wybierz obie daty („Data od” oraz „Data do”), aby wyświetlić historię.')
+      return
+    }
+    if (fromDate > toDate) {
+      setAdminHistoryError('Data początkowa nie może być późniejsza niż data końcowa.')
+      return
+    }
+
+    setAdminHistoryLoading(true)
+    setAdminHistoryError(null)
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/reservations/admin/history?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`
+      )
+      if (!res.ok) throw new Error('Błąd pobierania historii zleceń')
+      const data = await res.json()
+      setAdminHistoryReservations(Array.isArray(data) ? data : [])
+      setAppliedHistRange({ from: fromDate, to: toDate })
+    } catch {
+      setAdminHistoryReservations([])
+      setAdminHistoryError('Nie udało się pobrać historii zleceń dla wybranego zakresu dat.')
+    } finally {
+      setAdminHistoryLoading(false)
+    }
+  }
+
+  const handleClearAdminHistory = () => {
+    setHistDateFrom('')
+    setHistDateTo('')
+    setAppliedHistRange(null)
+    setAdminHistoryReservations([])
+    setAdminHistoryError(null)
+  }
+
   const fetchReservationsOrSchedule = () => {
     const uid = currentUser?.userId || currentUser?.id
     if (!uid) return
     setResLoading(true)
 
-    let url = `${API_BASE}/api/reservations/user/${uid}`
     if (isAdmin) {
-      url = `${API_BASE}/api/reservations/all`
-    } else if (isEmployee) {
-      url = `${API_BASE}/api/reservations/schedule/${uid}`
+      Promise.all([
+        fetch(`${API_BASE}/api/reservations/admin/current`).then((res) => {
+          if (!res.ok) throw new Error('Błąd pobierania')
+          return res.json()
+        }),
+        fetch(`${API_BASE}/api/reservations/employees`)
+          .then((res) => (res.ok ? res.json() : []))
+          .catch(() => [])
+      ])
+        .then(([currentData, empNames]) => {
+          setReservations(Array.isArray(currentData) ? currentData : [])
+          if (Array.isArray(empNames)) {
+            setStaffDirectoryNames(empNames)
+          }
+          setResLoading(false)
+        })
+        .catch(() => {
+          setReservations([])
+          setResLoading(false)
+        })
+
+      if (appliedHistRange?.from && appliedHistRange?.to) {
+        fetchAdminHistoryRange(appliedHistRange.from, appliedHistRange.to)
+      }
+      return
     }
+
+    const url = isEmployee
+      ? `${API_BASE}/api/reservations/schedule/${uid}`
+      : `${API_BASE}/api/reservations/user/${uid}`
 
     fetch(url)
       .then((res) => {
@@ -294,12 +459,44 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     }
   }
 
+  const fetchAnalyticsData = async () => {
+    setAnalyticsLoading(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/analytics`)
+      if (!res.ok) throw new Error('Błąd pobierania analityki')
+      const data = await res.json()
+      const list = Array.isArray(data) ? data : []
+      setAnalyticsRows(list)
+
+      // Analizowany okres prognozy zaczyna się od następnego miesiąca po obecnym (> currentYm)
+      const currentYm = new Date().toISOString().slice(0, 7)
+      const allFuture = [...new Set(
+        list
+          .filter((r) => r.forecast === true || r.totalRentalHours === null)
+          .map((r) => r.month)
+      )].sort()
+      const nextMonths = allFuture.filter((m) => m > currentYm)
+      const pool = nextMonths.length > 0 ? nextMonths : allFuture
+
+      if (pool.length > 0) {
+        setSelectedForecastMonth((prev) => (prev && pool.includes(prev) ? prev : pool[0]))
+      }
+    } catch {
+      setAnalyticsRows([])
+    } finally {
+      setAnalyticsLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (activeTab === 'RESERVATIONS' || activeTab === 'SCHEDULE') {
       fetchReservationsOrSchedule()
     }
     if (isAdmin && activeTab === 'OFFER') {
       fetchCatalogAndCategories()
+    }
+    if (isAdmin && activeTab === 'ANALYTICS') {
+      fetchAnalyticsData()
     }
   }, [activeTab, currentUser, isAdmin, isEmployee])
 
@@ -343,7 +540,6 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     }
   }
 
-  // Filtrowanie kategorii w zależności od tego, czy dodajemy Usługę, czy Sprzęt
   const getCategoriesForType = (itemType) => {
     return categoriesList.filter((c) => {
       const desc = (c.description || '').toLowerCase()
@@ -511,77 +707,36 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     })
   }, [filteredClientReservations, now])
 
-  const allStaffTaskRows = useMemo(() => {
-    const rows = []
+  const allStaffTaskRows = useMemo(
+    () => mapReservationsToStaffRows(reservations),
+    [reservations]
+  )
 
-    for (const r of reservations) {
-      const service = isServiceReservation(r)
-      const isConsult = isConsultationRecord(r)
+  const adminHistoryTaskRows = useMemo(
+    () => (isAdmin && appliedHistRange ? mapReservationsToStaffRows(adminHistoryReservations) : []),
+    [isAdmin, appliedHistRange, adminHistoryReservations]
+  )
 
-      if (isConsult) {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-CONSULT`,
-          taskKind: 'CONSULTATION',
-          taskLabel: 'Konsultacja telefoniczna',
-          rawDate: r.startDate,
-          displayDate: formatDateTimeShort(r.startDate),
-          isServiceType: true,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      } else if (service) {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-SERVICE`,
-          taskKind: 'SERVICE',
-          taskLabel: 'Usługa do realizacji',
-          rawDate: r.startDate,
-          displayDate: formatDateShort(r.startDate),
-          isServiceType: true,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      } else {
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-OUT`,
-          taskKind: 'HANDOVER_OUT',
-          taskLabel: 'Wydanie sprzętu',
-          rawDate: r.startDate,
-          displayDate: formatDateShort(r.startDate),
-          isServiceType: false,
-          isDone: r.status === 'CONFIRMED' || r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-        rows.push({
-          ...r,
-          rowKey: `${r.id}-IN`,
-          taskKind: 'HANDOVER_IN',
-          taskLabel: 'Odbiór sprzętu',
-          rawDate: r.endDate,
-          displayDate: formatDateShort(r.endDate),
-          isServiceType: false,
-          isDone: r.status === 'COMPLETED',
-          isCancelled: r.status === 'CANCELLED'
-        })
-      }
-    }
-    return rows
-  }, [reservations])
+  const historySourceRows = isAdmin ? adminHistoryTaskRows : allStaffTaskRows
 
   const availableStaffNames = useMemo(() => {
-    const set = new Set(
-      allStaffTaskRows
-        .map((r) => r.assignedEmployeeName)
-        .filter((n) => n && n !== 'Nieprzypisany')
-    )
+    const set = new Set(staffDirectoryNames)
+    for (const r of allStaffTaskRows) {
+      if (r.assignedEmployeeName && r.assignedEmployeeName !== 'Nieprzypisany') {
+        set.add(r.assignedEmployeeName)
+      }
+    }
+    for (const r of adminHistoryTaskRows) {
+      if (r.assignedEmployeeName && r.assignedEmployeeName !== 'Nieprzypisany') {
+        set.add(r.assignedEmployeeName)
+      }
+    }
     return Array.from(set)
-  }, [allStaffTaskRows])
+  }, [staffDirectoryNames, allStaffTaskRows, adminHistoryTaskRows])
 
   const availableHistoryCategories = useMemo(() => {
     const set = new Set(
-      allStaffTaskRows
+      historySourceRows
         .filter((r) => {
           if (histType === 'EQUIPMENT') return !r.isServiceType
           if (histType === 'SERVICE') return r.isServiceType
@@ -591,7 +746,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
         .filter(Boolean)
     )
     return Array.from(set)
-  }, [allStaffTaskRows, histType])
+  }, [historySourceRows, histType])
 
   const staffCurrentTasks = useMemo(() => {
     return allStaffTaskRows.filter((row) => {
@@ -603,7 +758,12 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
   }, [allStaffTaskRows, employeeTaskFilter, isAdmin, adminEmployeeFilter])
 
   const staffDoneTasksFilteredAndSorted = useMemo(() => {
-    const baseDone = allStaffTaskRows.filter((row) => {
+    if (isAdmin && !appliedHistRange) return []
+
+    const activeFrom = isAdmin ? appliedHistRange.from : histDateFrom
+    const activeTo = isAdmin ? appliedHistRange.to : histDateTo
+
+    const baseDone = historySourceRows.filter((row) => {
       if (!row.isDone && !row.isCancelled) return false
       if (employeeTaskFilter !== 'ALL' && row.taskKind !== employeeTaskFilter) return false
       if (isAdmin && adminEmployeeFilter !== 'ALL' && row.assignedEmployeeName !== adminEmployeeFilter) return false
@@ -614,8 +774,8 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       if (histCategory !== 'ALL' && row.categoryName !== histCategory) return false
 
       const dateOnly = row.rawDate ? String(row.rawDate).slice(0, 10) : ''
-      if (histDateFrom && dateOnly && dateOnly < histDateFrom) return false
-      if (histDateTo && dateOnly && dateOnly > histDateTo) return false
+      if (activeFrom && (!dateOnly || dateOnly < activeFrom)) return false
+      if (activeTo && (!dateOnly || dateOnly > activeTo)) return false
 
       if (histSearch.trim() !== '') {
         const q = histSearch.toLowerCase()
@@ -642,9 +802,10 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
       return timeB - timeA
     })
   }, [
-    allStaffTaskRows,
+    historySourceRows,
     employeeTaskFilter,
     isAdmin,
+    appliedHistRange,
     adminEmployeeFilter,
     histType,
     histCategory,
@@ -662,6 +823,200 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
     () => catalogItems.filter((i) => !isServiceCatalogItem(i)),
     [catalogItems]
   )
+
+  // --- ANALITYKA I UPROSZCZONE WYKRESY ---
+  const currentYm = useMemo(() => new Date().toISOString().slice(0, 7), [])
+
+  const analyticsHistoryRows = useMemo(
+    () => analyticsRows.filter((r) => !(r.forecast === true || r.totalRentalHours === null)),
+    [analyticsRows]
+  )
+
+  // Prognoza zaczyna się od następnego miesiąca po obecnym (> currentYm)
+  const analyticsForecastRows = useMemo(() => {
+    const all = analyticsRows.filter((r) => r.forecast === true || r.totalRentalHours === null)
+    const filtered = all.filter((r) => r.month > currentYm)
+    return filtered.length > 0 ? filtered : all
+  }, [analyticsRows, currentYm])
+
+  const analyticsFutureMonths = useMemo(
+    () => [...new Set(analyticsForecastRows.map((r) => r.month))].sort(),
+    [analyticsForecastRows]
+  )
+
+  useEffect(() => {
+    if (analyticsFutureMonths.length > 0 && !analyticsFutureMonths.includes(selectedForecastMonth)) {
+      setSelectedForecastMonth(analyticsFutureMonths[0])
+    }
+  }, [analyticsFutureMonths, selectedForecastMonth])
+
+  const selectedMonthIndex = useMemo(
+    () => analyticsFutureMonths.indexOf(selectedForecastMonth),
+    [analyticsFutureMonths, selectedForecastMonth]
+  )
+
+  // Uproszczony wykres: średnia z lat ubiegłych (1 przerywana linia) vs prognoza na 12 mies. (1 pogrubiona linia)
+  const simpleTrendData = useMemo(() => {
+    const buildSimpleSeries = (isServiceFilter) => {
+      const months = Array.from({ length: 12 }, (_, idx) => ({
+        monthNum: idx + 1,
+        label: MONTH_NAMES_SHORT[idx],
+        histSum: 0,
+        prognoza: null
+      }))
+
+      const histYearsSet = new Set()
+
+      for (const r of analyticsRows) {
+        if (Boolean(r.service) !== isServiceFilter) continue
+        if (!r.month || r.month.length < 7) continue
+        const mIdx = Number(r.month.slice(5, 7)) - 1
+        if (mIdx < 0 || mIdx > 11) continue
+
+        const isForecastRow = r.forecast === true || r.totalRentalHours === null
+        if (isForecastRow && r.month <= currentYm) continue
+
+        const val = Number(r.forecastedDemand || 0)
+
+        if (isForecastRow) {
+          months[mIdx].prognoza = (months[mIdx].prognoza || 0) + val
+        } else if (val > 0) {
+          months[mIdx].histSum += val
+          histYearsSet.add(r.month.slice(0, 4))
+        }
+      }
+
+      const histYearsCount = Math.max(1, histYearsSet.size)
+
+      return months.map((m) => ({
+        label: m.label,
+        historia: m.histSum > 0 ? Math.round(m.histSum / histYearsCount) : null,
+        prognoza: m.prognoza
+      }))
+    }
+
+    return {
+      eqData: buildSimpleSeries(false),
+      srvData: buildSimpleSeries(true)
+    }
+  }, [analyticsRows, currentYm])
+
+  // Statystyki historyczne dla osobnych tabel (śr. utylizacja roczna dla sprzętu i usług)
+  const historicalItemStats = useMemo(() => {
+    const map = {}
+    for (const r of analyticsHistoryRows) {
+      if (!map[r.itemId]) {
+        map[r.itemId] = {
+          itemId: r.itemId,
+          itemName: (r.itemName || '').replace(/^Usługa:\s*/i, ''),
+          categoryName: r.categoryName,
+          service: Boolean(r.service),
+          stockQuantity: r.stockQuantity || 1,
+          utilSum: 0,
+          hoursSum: 0,
+          count: 0
+        }
+      }
+      map[r.itemId].utilSum += Number(r.utilizationRate || 0)
+      map[r.itemId].hoursSum += Number(r.totalRentalHours || 0)
+      map[r.itemId].count += 1
+    }
+
+    const allStats = Object.values(map).map((item) => ({
+      ...item,
+      avgUtil: item.count > 0 ? item.utilSum / item.count : 0,
+      avgMonthlyHours: item.count > 0 ? item.hoursSum / item.count : 0
+    }))
+
+    return {
+      equipment: allStats
+        .filter((i) => !i.service)
+        .sort((a, b) => b.avgUtil - a.avgUtil),
+      service: allStats
+        .filter((i) => i.service)
+        .sort((a, b) => b.avgUtil - a.avgUtil)
+    }
+  }, [analyticsHistoryRows])
+
+  // Wzbogacone wiersze tabeli prognozy dla wybranego miesiąca
+  const enrichedMonthRows = useMemo(() => {
+    return analyticsForecastRows
+      .filter((r) => r.month === selectedForecastMonth)
+      .map((r) => {
+        const units = r.stockQuantity || 1
+        const maxComfortableOrders = units * getMonthlyCapacityPerUnit(r.service)
+        const demand = Number(r.forecastedDemand || 0)
+        const loadPct = Math.round((demand / maxComfortableOrders) * 100)
+        const isHighLoad = loadPct >= 75
+
+        return {
+          ...r,
+          units,
+          maxComfortableOrders,
+          loadPct,
+          isHighLoad,
+          rangeLabel: getPredictionRange(demand)
+        }
+      })
+  }, [analyticsForecastRows, selectedForecastMonth])
+
+  // Filtrowanie i stałe sortowanie po obłożeniu (od najwyższego)
+  const analyticsTableRows = useMemo(() => {
+    const filtered = enrichedMonthRows.filter((r) => {
+      if (analyticsTypeFilter === 'EQUIPMENT') return !r.service
+      if (analyticsTypeFilter === 'SERVICE') return r.service
+      return true
+    })
+
+    return [...filtered].sort(
+      (a, b) => b.loadPct - a.loadPct || (b.forecastedDemand || 0) - (a.forecastedDemand || 0)
+    )
+  }, [enrichedMonthRows, analyticsTypeFilter])
+
+  // Kafelki KPI z porównaniem do 1, 2 i 3 lat wstecz
+  const analyticsKpi = useMemo(() => {
+    const eqDemand = enrichedMonthRows
+      .filter((r) => !r.service)
+      .reduce((acc, r) => acc + Number(r.forecastedDemand || 0), 0)
+
+    const srvDemand = enrichedMonthRows
+      .filter((r) => r.service)
+      .reduce((acc, r) => acc + Number(r.forecastedDemand || 0), 0)
+
+    const monthForecastSum = eqDemand + srvDemand
+    const highLoadCount = enrichedMonthRows.filter((r) => r.isHighLoad).length
+
+    const comparisons = []
+    if (selectedForecastMonth && selectedForecastMonth.length === 7) {
+      const baseYear = Number(selectedForecastMonth.slice(0, 4))
+      const mm = selectedForecastMonth.slice(5, 7)
+
+      for (const offset of [1, 2, 3]) {
+        const targetYm = `${baseYear - offset}-${mm}`
+        const pastRows = analyticsHistoryRows.filter((r) => r.month === targetYm)
+        if (pastRows.length > 0) {
+          const pastTotal = pastRows.reduce((acc, r) => acc + Number(r.forecastedDemand || 0), 0)
+          if (pastTotal > 0) {
+            const diffPct = Math.round(((monthForecastSum - pastTotal) / pastTotal) * 100)
+            comparisons.push({
+              label: `${mm}/${baseYear - offset}`,
+              pastTotal,
+              diffText: `${diffPct >= 0 ? '+' : ''}${diffPct}%`
+            })
+          }
+        }
+      }
+    }
+
+    return {
+      monthForecastSum,
+      eqDemand,
+      srvDemand,
+      monthRange: getPredictionRange(monthForecastSum),
+      highLoadCount,
+      comparisons
+    }
+  }, [analyticsHistoryRows, enrichedMonthRows, selectedForecastMonth])
 
   const handleRebook = (res) => {
     if (onRebookItem) {
@@ -1367,21 +1722,35 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                           fontSize: '0.9rem'
                         }}
                       >
-                        <span>Historia zadań zakończonych i anulowanych ({staffDoneTasksFilteredAndSorted.length})</span>
+                        <span>
+                          Historia zadań zakończonych i anulowanych (
+                          {isAdmin && !appliedHistRange
+                            ? 'wybierz zakres dat'
+                            : staffDoneTasksFilteredAndSorted.length}
+                          )
+                        </span>
                         {openHistorySection ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                       </button>
 
                       {openHistorySection && (
                         <div>
-                          <div style={{
-                            padding: '1rem',
-                            backgroundColor: '#f8fafc',
-                            borderBottom: `1px solid ${THEME.borderDivider}`,
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                            gap: '0.75rem',
-                            alignItems: 'end'
-                          }}>
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              if (isAdmin) {
+                                fetchAdminHistoryRange(histDateFrom, histDateTo)
+                              }
+                            }}
+                            style={{
+                              padding: '1rem',
+                              backgroundColor: '#f8fafc',
+                              borderBottom: `1px solid ${THEME.borderDivider}`,
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                              gap: '0.75rem',
+                              alignItems: 'end'
+                            }}
+                          >
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
                                 Wyszukaj
@@ -1428,24 +1797,32 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
 
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
-                                Data od
+                                Data od {isAdmin && <span style={{ color: '#b91c1c' }}>*</span>}
                               </label>
                               <input
                                 type="date"
+                                required={isAdmin}
                                 value={histDateFrom}
-                                onChange={(e) => setHistDateFrom(e.target.value)}
+                                onChange={(e) => {
+                                  setHistDateFrom(e.target.value)
+                                  setAdminHistoryError(null)
+                                }}
                                 style={filterInputStyle}
                               />
                             </div>
 
                             <div>
                               <label style={{ display: 'block', fontSize: '0.73rem', fontWeight: 700, color: THEME.textMuted, marginBottom: '4px' }}>
-                                Data do
+                                Data do {isAdmin && <span style={{ color: '#b91c1c' }}>*</span>}
                               </label>
                               <input
                                 type="date"
+                                required={isAdmin}
                                 value={histDateTo}
-                                onChange={(e) => setHistDateTo(e.target.value)}
+                                onChange={(e) => {
+                                  setHistDateTo(e.target.value)
+                                  setAdminHistoryError(null)
+                                }}
                                 style={filterInputStyle}
                               />
                             </div>
@@ -1464,9 +1841,81 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
                                 <option value="NAME_ASC">Alfabetycznie (A - Z)</option>
                               </select>
                             </div>
-                          </div>
 
-                          {staffDoneTasksFilteredAndSorted.length === 0 ? (
+                            {isAdmin && (
+                              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <button
+                                  type="submit"
+                                  disabled={adminHistoryLoading}
+                                  style={{
+                                    padding: '7px 14px',
+                                    borderRadius: '4px',
+                                    border: `1px solid ${THEME.primary}`,
+                                    backgroundColor: THEME.primary,
+                                    color: THEME.white,
+                                    fontSize: '0.82rem',
+                                    fontWeight: 700,
+                                    cursor: adminHistoryLoading ? 'wait' : 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {adminHistoryLoading ? 'Pobieranie...' : 'Pokaż historię'}
+                                </button>
+
+                                {(appliedHistRange || histDateFrom || histDateTo) && (
+                                  <button
+                                    type="button"
+                                    onClick={handleClearAdminHistory}
+                                    style={{
+                                      padding: '7px 10px',
+                                      borderRadius: '4px',
+                                      border: `1px solid ${THEME.borderDefault}`,
+                                      backgroundColor: THEME.white,
+                                      color: THEME.textDark,
+                                      fontSize: '0.82rem',
+                                      fontWeight: 600,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    Wyczyść
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </form>
+
+                          {isAdmin && adminHistoryError && (
+                            <div style={{
+                              padding: '0.75rem 1rem',
+                              backgroundColor: '#fef2f2',
+                              borderBottom: `1px solid ${THEME.borderDivider}`,
+                              color: '#b91c1c',
+                              fontSize: '0.82rem',
+                              fontWeight: 600
+                            }}>
+                              {adminHistoryError}
+                            </div>
+                          )}
+
+                          {isAdmin && !appliedHistRange ? (
+                            <div style={{
+                              padding: '1.25rem 1rem',
+                              fontSize: '0.85rem',
+                              color: THEME.textMuted,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px'
+                            }}>
+                              <Calendar size={16} color={THEME.primary} />
+                              <span>
+                                Aby wyświetlić listę zakończonych i anulowanych zleceń, podaj zakres dat (<strong>Data od</strong> i <strong>Data do</strong>) i kliknij <strong>Pokaż historię</strong>.
+                              </span>
+                            </div>
+                          ) : isAdmin && adminHistoryLoading ? (
+                            <div style={{ padding: '1rem', fontSize: '0.84rem', color: THEME.textMuted }}>
+                              Ładowanie historii zleceń dla zakresu {histDateFrom} – {histDateTo}...
+                            </div>
+                          ) : staffDoneTasksFilteredAndSorted.length === 0 ? (
                             <div style={{ padding: '1rem', fontSize: '0.84rem', color: THEME.textMuted }}>
                               Brak zakończonych lub anulowanych zadań spełniających kryteria.
                             </div>
@@ -1846,22 +2295,506 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
               </div>
             )}
 
-            {/* SEKCJA 3 (ADMIN): ANALIZA (W BUDOWIE) */}
+            {/* SEKCJA 3 (ADMIN): ANALIZA SEZONOWOŚCI I PREDYKCJA POPYTU */}
             {isAdmin && activeTab === 'ANALYTICS' && (
-              <div style={{
-                padding: '3rem 1.5rem',
-                textAlign: 'center',
-                backgroundColor: THEME.bgSoft,
-                border: `1px solid ${THEME.borderDefault}`,
-                borderRadius: '4px'
-              }}>
-                <BarChart3 size={36} color={THEME.textMuted} style={{ marginBottom: '0.75rem' }} />
-                <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.15rem', fontWeight: 800, color: THEME.textDark }}>
-                  Moduł analizy wykorzystania zasobów
-                </h3>
-                <p style={{ margin: 0, fontSize: '0.9rem', color: THEME.textMuted }}>
-                  Ta sekcja jest obecnie w budowie i zostanie wdrożona w ostatnim etapie prac.
-                </p>
+              <div>
+                {analyticsLoading && (
+                  <p style={{ color: THEME.textMuted, fontSize: '0.85rem' }}>
+                    Ładowanie danych analitycznych i prognoz zapotrzebowania...
+                  </p>
+                )}
+
+                {!analyticsLoading && analyticsRows.length === 0 && (
+                  <p style={{ color: THEME.textMuted, fontSize: '0.85rem' }}>
+                    Brak danych analitycznych w bazie. Upewnij się, że tabela equipment_analytics została zasilona.
+                  </p>
+                )}
+
+                {!analyticsLoading && analyticsRows.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                    {/* 1. PROSTE WYKRESY LINIOWE: ŚREDNIA Z LAT UBIEGŁYCH VS PROGNOZA */}
+                    <div style={{ padding: '1.25rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.9rem' }}>
+                        <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: THEME.textDark }}>
+                          Sezonowość i prognoza popytu
+                        </h3>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowMethodInfo(!showMethodInfo)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '5px 10px',
+                            borderRadius: '4px',
+                            border: `1px solid ${THEME.borderDefault}`,
+                            backgroundColor: THEME.white,
+                            color: THEME.textMuted,
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Info size={14} />
+                          Jak liczona jest prognoza?
+                        </button>
+                      </div>
+
+                      {showMethodInfo && (
+                        <div style={{
+                          padding: '10px 12px',
+                          marginBottom: '1rem',
+                          backgroundColor: THEME.white,
+                          border: `1px solid ${THEME.borderDivider}`,
+                          borderRadius: '4px',
+                          fontSize: '0.78rem',
+                          color: THEME.textDark,
+                          lineHeight: 1.5
+                        }}>
+                          Pogrubiona linia prezentuje prognozę na kolejne 12 miesięcy od obecnego okresu, wyznaczoną automatycznie przez model <strong>Regresji Poissona (GLM)</strong> na podstawie historii rezerwacji z poprzednich lat, indywidualnego profilu sezonowości każdej pozycji i kategorii, wieloletniego trendu, ceny, dostępnych zasobów oraz korekty o nasycenie obłożenia (szacującej faktyczny możliwy popyt).
+                        </div>
+                      )}
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '1rem' }}>
+                        {/* WYKRES LINIOWY A: SPRZĘT */}
+                        <div style={{ backgroundColor: THEME.white, padding: '12px 12px 8px 4px', borderRadius: '4px', border: `1px solid ${THEME.borderDivider}` }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark, paddingLeft: '10px', marginBottom: '6px' }}>
+                            Wypożyczenia sprzętu (liczba rezerwacji)
+                          </div>
+                          <div style={{ width: '100%', height: '240px' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart
+                                data={simpleTrendData.eqData}
+                                margin={{ top: 12, right: 16, left: -12, bottom: 5 }}
+                              >
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                                <XAxis
+                                  dataKey="label"
+                                  tick={{ fontSize: 11, fill: THEME.textDark, fontWeight: 600 }}
+                                  axisLine={{ stroke: THEME.borderDefault }}
+                                  tickLine={false}
+                                />
+                                <YAxis
+                                  tick={{ fontSize: 11, fill: THEME.textMuted }}
+                                  axisLine={false}
+                                  tickLine={false}
+                                  allowDecimals={false}
+                                />
+                                <Tooltip
+                                  isAnimationActive={false}
+                                  contentStyle={{
+                                    backgroundColor: THEME.white,
+                                    border: `1px solid ${THEME.borderDefault}`,
+                                    borderRadius: '4px',
+                                    fontSize: '0.79rem'
+                                  }}
+                                  formatter={(value, name) => [`${value} rez.`, name]}
+                                />
+                                <Legend wrapperStyle={{ fontSize: '0.76rem', paddingTop: '6px' }} />
+                                <Line
+                                  type="linear"
+                                  dataKey="historia"
+                                  name="Średnia z lat ubiegłych"
+                                  stroke="#94a3b8"
+                                  strokeWidth={2}
+                                  strokeDasharray="5 5"
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                                <Line
+                                  type="linear"
+                                  dataKey="prognoza"
+                                  name="Prognoza (12 mies.)"
+                                  stroke={THEME.primary}
+                                  strokeWidth={3.5}
+                                  dot={false}
+                                  activeDot={{ r: 4 }}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+
+                        {/* WYKRES LINIOWY B: USŁUGI */}
+                        <div style={{ backgroundColor: THEME.white, padding: '12px 12px 8px 4px', borderRadius: '4px', border: `1px solid ${THEME.borderDivider}` }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark, paddingLeft: '10px', marginBottom: '6px' }}>
+                            Usługi ogrodnicze (liczba zleceń)
+                          </div>
+                          <div style={{ width: '100%', height: '240px' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart
+                                data={simpleTrendData.srvData}
+                                margin={{ top: 12, right: 16, left: -12, bottom: 5 }}
+                              >
+                                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                                <XAxis
+                                  dataKey="label"
+                                  tick={{ fontSize: 11, fill: THEME.textDark, fontWeight: 600 }}
+                                  axisLine={{ stroke: THEME.borderDefault }}
+                                  tickLine={false}
+                                />
+                                <YAxis
+                                  tick={{ fontSize: 11, fill: THEME.textMuted }}
+                                  axisLine={false}
+                                  tickLine={false}
+                                  allowDecimals={false}
+                                />
+                                <Tooltip
+                                  isAnimationActive={false}
+                                  contentStyle={{
+                                    backgroundColor: THEME.white,
+                                    border: `1px solid ${THEME.borderDefault}`,
+                                    borderRadius: '4px',
+                                    fontSize: '0.79rem'
+                                  }}
+                                  formatter={(value, name) => [`${value} zleceń`, name]}
+                                />
+                                <Legend wrapperStyle={{ fontSize: '0.76rem', paddingTop: '6px' }} />
+                                <Line
+                                  type="linear"
+                                  dataKey="historia"
+                                  name="Średnia z lat ubiegłych"
+                                  stroke="#94a3b8"
+                                  strokeWidth={2}
+                                  strokeDasharray="5 5"
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                                <Line
+                                  type="linear"
+                                  dataKey="prognoza"
+                                  name="Prognoza (12 mies.)"
+                                  stroke={THEME.serviceLine}
+                                  strokeWidth={3.5}
+                                  dot={false}
+                                  activeDot={{ r: 4 }}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. PASEK WYBORU MIESIĄCA NAD KAFELKAMI (OD NASTĘPNEGO MIESIĄCA PO OBECNYM) */}
+                    <div style={{
+                      padding: '12px 16px',
+                      backgroundColor: THEME.bgSoft,
+                      border: `1px solid ${THEME.borderDefault}`,
+                      borderRadius: '4px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '0.75rem'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Calendar size={18} color={THEME.primary} />
+                        <span style={{ fontSize: '0.9rem', fontWeight: 800, color: THEME.textDark }}>
+                          Analizowany okres prognozy:
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <button
+                          type="button"
+                          disabled={selectedMonthIndex <= 0}
+                          onClick={() => {
+                            if (selectedMonthIndex > 0) {
+                              setSelectedForecastMonth(analyticsFutureMonths[selectedMonthIndex - 1])
+                            }
+                          }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '4px',
+                            border: `1px solid ${THEME.borderDefault}`,
+                            backgroundColor: THEME.white,
+                            color: selectedMonthIndex <= 0 ? THEME.textMuted : THEME.textDark,
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: selectedMonthIndex <= 0 ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          ← Poprzedni
+                        </button>
+
+                        <select
+                          value={selectedForecastMonth}
+                          onChange={(e) => setSelectedForecastMonth(e.target.value)}
+                          style={{
+                            padding: '7px 14px',
+                            borderRadius: '4px',
+                            border: `2px solid ${THEME.primary}`,
+                            backgroundColor: THEME.white,
+                            color: THEME.textDark,
+                            fontSize: '0.9rem',
+                            fontWeight: 800,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {analyticsFutureMonths.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={selectedMonthIndex === -1 || selectedMonthIndex >= analyticsFutureMonths.length - 1}
+                          onClick={() => {
+                            if (selectedMonthIndex >= 0 && selectedMonthIndex < analyticsFutureMonths.length - 1) {
+                              setSelectedForecastMonth(analyticsFutureMonths[selectedMonthIndex + 1])
+                            }
+                          }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '4px',
+                            border: `1px solid ${THEME.borderDefault}`,
+                            backgroundColor: THEME.white,
+                            color: (selectedMonthIndex === -1 || selectedMonthIndex >= analyticsFutureMonths.length - 1) ? THEME.textMuted : THEME.textDark,
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: (selectedMonthIndex === -1 || selectedMonthIndex >= analyticsFutureMonths.length - 1) ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          Następny →
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. KAFELKI KPI */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+                      <div style={{ padding: '1rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.77rem', fontWeight: 700, color: THEME.textMuted }}>
+                          <TrendingUp size={15} color={THEME.textDark} />
+                          Prognoza popytu ({selectedForecastMonth})
+                        </div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: THEME.textDark, marginTop: '4px' }}>
+                          {analyticsKpi.monthForecastSum} rez.
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: THEME.textMuted, marginLeft: '6px' }}>
+                            (przedział {analyticsKpi.monthRange})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: THEME.textMuted, marginTop: '4px' }}>
+                          Sprzęt: <strong>{analyticsKpi.eqDemand}</strong> • Usługi: <strong>{analyticsKpi.srvDemand}</strong>
+                        </div>
+                        {analyticsKpi.comparisons.length > 0 && (
+                          <div style={{ fontSize: '0.74rem', color: THEME.textDark, marginTop: '6px', paddingTop: '6px', borderTop: `1px solid ${THEME.borderDivider}` }}>
+                            Porównanie:{' '}
+                            {analyticsKpi.comparisons.map((c, idx) => (
+                              <span key={c.label}>
+                                {idx > 0 && ' • '}
+                                vs {c.label}: <strong>{c.diffText}</strong> ({c.pastTotal} rez.)
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ padding: '1rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.77rem', fontWeight: 700, color: THEME.textMuted }}>
+                          <AlertTriangle size={15} color={THEME.textDark} />
+                          Sygnał obłożenia ({selectedForecastMonth})
+                        </div>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 800, color: THEME.textDark, marginTop: '4px' }}>
+                          {analyticsKpi.highLoadCount > 0
+                            ? `${analyticsKpi.highLoadCount} ${analyticsKpi.highLoadCount === 1 ? 'pozycja' : analyticsKpi.highLoadCount < 5 ? 'pozycje' : 'pozycji'}`
+                            : 'Brak przeciążeń'}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: THEME.textMuted, marginTop: '4px' }}>
+                          {analyticsKpi.highLoadCount > 0
+                            ? 'Pozycje z obłożeniem ≥ 75% zostały oznaczone na czerwono w tabeli'
+                            : 'Wszystkie zasoby mieszczą się w bezpiecznej pojemności'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4. TABELA PREDYKCJI (BEZ STATUSU I REKOMENDACJI; >=75% NA CZERWONO Z IKONKĄ UWAGI) */}
+                    <div style={{ border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px', overflow: 'hidden' }}>
+                      <div style={{
+                        padding: '12px 16px',
+                        backgroundColor: THEME.bgSoft,
+                        borderBottom: `1px solid ${THEME.borderDivider}`,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.75rem'
+                      }}>
+                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          {[
+                            { id: 'ALL', label: `Wszystkie (${enrichedMonthRows.length})` },
+                            { id: 'EQUIPMENT', label: `Sprzęt (${enrichedMonthRows.filter((r) => !r.service).length})` },
+                            { id: 'SERVICE', label: `Usługi (${enrichedMonthRows.filter((r) => r.service).length})` }
+                          ].map((btn) => (
+                            <button
+                              key={btn.id}
+                              type="button"
+                              onClick={() => setAnalyticsTypeFilter(btn.id)}
+                              style={{
+                                padding: '5px 12px',
+                                borderRadius: '4px',
+                                border: `1px solid ${analyticsTypeFilter === btn.id ? THEME.primary : THEME.borderDefault}`,
+                                backgroundColor: analyticsTypeFilter === btn.id ? THEME.primary : THEME.white,
+                                color: analyticsTypeFilter === btn.id ? THEME.white : THEME.textDark,
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ width: '100%', overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                          <thead>
+                            <tr>
+                              <th style={thStyle}>Pozycja z oferty</th>
+                              <th style={thStyle}>Zasoby</th>
+                              <th style={thStyle}>Prognoza (przedział)</th>
+                              <th style={thStyle} title="Prognozowana liczba zamówień podzielona przez bezpieczną pojemność miesięczną (8 rez./szt. dla sprzętu, 6 rez./ekipę dla usług)">
+                                Prognozowane obciążenie
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {analyticsTableRows.map((row) => (
+                              <tr key={row.id} style={{ backgroundColor: THEME.white }}>
+                                <td style={tdStyle}>
+                                  <div style={{ fontWeight: 700, color: THEME.textDark }}>
+                                    {(row.itemName || '').replace(/^Usługa:\s*/i, '')}
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: THEME.textMuted }}>
+                                    {row.categoryName}
+                                  </div>
+                                </td>
+
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                  <strong>{row.units}</strong> {row.service ? 'ekipy' : 'szt.'}
+                                  <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>
+                                    pojemność: {row.maxComfortableOrders} zam./mies.
+                                  </div>
+                                </td>
+
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                  <span style={{ fontWeight: 800, color: THEME.textDark, fontSize: '0.88rem' }}>
+                                    {row.forecastedDemand} zam.
+                                  </span>
+                                  <span style={{ display: 'block', fontSize: '0.73rem', color: THEME.textMuted }}>
+                                    przedział: {row.rangeLabel} zam.
+                                  </span>
+                                </td>
+
+                                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                                  <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    fontSize: '0.92rem',
+                                    fontWeight: 800,
+                                    color: row.isHighLoad ? '#b91c1c' : THEME.textDark
+                                  }}>
+                                    {row.loadPct}%
+                                    {row.isHighLoad && <AlertTriangle size={15} color="#b91c1c" />}
+                                  </span>
+                                  <span style={{ fontSize: '0.76rem', color: THEME.textMuted, marginLeft: '6px' }}>
+                                    ({row.forecastedDemand}/{row.maxComfortableOrders})
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* 5. OSOBNE TABELE ZE STATYSTYKAMI HISTORYCZNYMI: ŚREDNIA UTYLIZACJA ROCZNA */}
+                    <div style={{ padding: '1.25rem', backgroundColor: THEME.bgSoft, border: `1px solid ${THEME.borderDefault}`, borderRadius: '4px' }}>
+                      <h3 style={{ margin: '0 0 0.9rem 0', fontSize: '1.05rem', fontWeight: 800, color: THEME.textDark }}>
+                        Statystyki historyczne: średnia utylizacja roczna
+                      </h3>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1rem' }}>
+                        {/* TABELA HISTORYCZNA A: SPRZĘT */}
+                        <div style={{ backgroundColor: THEME.white, border: `1px solid ${THEME.borderDivider}`, borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ padding: '10px 12px', backgroundColor: THEME.bgSoft, borderBottom: `1px solid ${THEME.borderDivider}`, fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark }}>
+                            Sprzęt ogrodniczy ({historicalItemStats.equipment.length})
+                          </div>
+                          <div style={{ width: '100%', overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                              <thead>
+                                <tr>
+                                  <th style={thStyle}>Nazwa sprzętu</th>
+                                  <th style={thStyle}>Śr. godziny / mies.</th>
+                                  <th style={{ ...thStyle, textAlign: 'right' }}>Śr. utylizacja roczna</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {historicalItemStats.equipment.map((stat) => (
+                                  <tr key={stat.itemId}>
+                                    <td style={tdStyle}>
+                                      <div style={{ fontWeight: 700 }}>{stat.itemName}</div>
+                                      <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{stat.categoryName}</div>
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', color: THEME.textMuted }}>
+                                      {stat.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', textAlign: 'right', fontWeight: 800 }}>
+                                      {formatPlPercent(stat.avgUtil)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* TABELA HISTORYCZNA B: USŁUGI */}
+                        <div style={{ backgroundColor: THEME.white, border: `1px solid ${THEME.borderDivider}`, borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ padding: '10px 12px', backgroundColor: THEME.bgSoft, borderBottom: `1px solid ${THEME.borderDivider}`, fontSize: '0.85rem', fontWeight: 800, color: THEME.textDark }}>
+                            Usługi ogrodnicze ({historicalItemStats.service.length})
+                          </div>
+                          <div style={{ width: '100%', overflowX: 'auto' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                              <thead>
+                                <tr>
+                                  <th style={thStyle}>Nazwa usługi</th>
+                                  <th style={thStyle}>Śr. godziny / mies.</th>
+                                  <th style={{ ...thStyle, textAlign: 'right' }}>Śr. utylizacja roczna</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {historicalItemStats.service.map((stat) => (
+                                  <tr key={stat.itemId}>
+                                    <td style={tdStyle}>
+                                      <div style={{ fontWeight: 700 }}>{stat.itemName}</div>
+                                      <div style={{ fontSize: '0.72rem', color: THEME.textMuted }}>{stat.categoryName}</div>
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', color: THEME.textMuted }}>
+                                      {stat.avgMonthlyHours.toFixed(1).replace('.', ',')} godz.
+                                    </td>
+                                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', textAlign: 'right', fontWeight: 800 }}>
+                                      {formatPlPercent(stat.avgUtil)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2118,7 +3051,7 @@ export default function UserPage({ currentUser, onUserUpdate, onRebookItem }) {
         </div>
       )}
 
-      {/* Dodawanie/edycja oferty sprzętu/usługi*/}
+      {/* Dodawanie/edycja oferty sprzętu/usługi */}
       {offerFormMode && (
         <div
           onClick={() => setOfferFormMode(null)}
