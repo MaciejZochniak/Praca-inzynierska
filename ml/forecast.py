@@ -4,8 +4,6 @@ import numpy as np
 import pandas as pd
 import psycopg2
 from sklearn.linear_model import PoissonRegressor
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -30,54 +28,7 @@ def detect_is_service(df: pd.DataFrame) -> pd.Series:
     ).astype(int)
 
 
-def build_design_matrix(
-    df_in: pd.DataFrame,
-    item_cols=None,
-    cat_cols=None,
-    month_cols=None,
-):
-    """Buduje macierz cech: efekty pozycji/kategorii, sezonowość Fouriera oraz trend czasowy."""
-    df_f = df_in.copy()
-    df_f["log_price"] = np.log1p(df_f["price"].clip(lower=0))
-
-    for k in (1, 2):
-        df_f[f"sin_{k}"] = np.sin(2.0 * np.pi * k * df_f["month"] / 12.0)
-        df_f[f"cos_{k}"] = np.cos(2.0 * np.pi * k * df_f["month"] / 12.0)
-
-    item_d = pd.get_dummies(df_f["item_id"], prefix="item", dtype=float)
-    if item_cols is not None:
-        item_d = item_d.reindex(columns=item_cols, fill_value=0.0)
-
-    cat_d = pd.get_dummies(df_f["category_id"], prefix="cat", dtype=float)
-    if cat_cols is not None:
-        cat_d = cat_d.reindex(columns=cat_cols, fill_value=0.0)
-
-    month_d = pd.get_dummies(df_f["month"], prefix="m", dtype=float)
-    if month_cols is not None:
-        month_d = month_d.reindex(columns=month_cols, fill_value=0.0)
-
-    interactions = {}
-    for col in item_d.columns:
-        for trig in ("sin_1", "cos_1", "sin_2", "cos_2"):
-            interactions[f"{col}_{trig}"] = item_d[col] * df_f[trig]
-    for col in cat_d.columns:
-        for trig in ("sin_1", "cos_1", "sin_2", "cos_2"):
-            interactions[f"{col}_{trig}"] = cat_d[col] * df_f[trig]
-
-    X = pd.concat(
-        [
-            item_d,
-            cat_d,
-            month_d,
-            pd.DataFrame(interactions, index=df_f.index),
-            df_f[["is_service", "log_price", "quantity", "t_years"]],
-        ],
-        axis=1,
-    )
-    return X, list(item_d.columns), list(cat_d.columns), list(month_d.columns)
-
-
-def load_data_from_csv() -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_data_from_csv():
     csv_path = os.path.join(BASE_DIR, "synthetic_reservations.csv")
     raw = pd.read_csv(csv_path)
     completed = raw[raw["status"] == "COMPLETED"].copy()
@@ -98,7 +49,7 @@ def load_data_from_csv() -> tuple[pd.DataFrame, pd.DataFrame]:
     return raw_monthly, items_df
 
 
-def load_data_from_db(conn) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_data_from_db(conn):
     query_res = """
         SELECT
             r.id,
@@ -126,8 +77,7 @@ def load_data_from_db(conn) -> tuple[pd.DataFrame, pd.DataFrame]:
         conn,
     )
 
-    # Jeśli w bazie jest mniej niż 12 miesięcy historii (np. świeża baza bez importu synthetic_reservations.sql),
-    # uzupełniamy bazę historyczną z synthetic_reservations.csv, łącząc ją z nowymi rekordami w DB.
+    # Jeśli w bazie jest mniej niż 12 miesięcy historii, uzupełniamy bazę z CSV
     distinct_months = db_res["period_month"].nunique() if not db_res.empty else 0
     if distinct_months < 12:
         csv_path = os.path.join(BASE_DIR, "synthetic_reservations.csv")
@@ -171,60 +121,54 @@ def prepare_monthly_and_forecast(raw_monthly: pd.DataFrame, items_df: pd.DataFra
     monthly = monthly.merge(items_df, on="item_id", how="left")
     monthly["demand"] = monthly["demand"].astype(int)
     monthly["total_hours"] = monthly["total_hours"].astype(float)
+    monthly["year"] = monthly["period_month"].str[:4].astype(int)
     monthly["month"] = monthly["period_month"].str[5:].astype(int)
     monthly["category_id"] = monthly["category_id"].fillna(0).astype(int)
     monthly["price"] = monthly["price"].fillna(0).astype(float)
     monthly["quantity"] = monthly["quantity"].fillna(1).astype(int)
     monthly["is_service"] = detect_is_service(monthly)
 
-    # Sprzęt: 30 dni * 24 h * szt., usługi: 22 dni robocze * 8 h * ekipy
+    # Utylizacja: sprzęt = 30 dni * 24 h * szt., usługi = 22 dni robocze * 8 h * ekipy
     max_hours = np.where(monthly["is_service"] == 0, monthly["quantity"] * 720.0, monthly["quantity"] * 176.0)
     monthly["utilization_rate"] = (monthly["total_hours"] / max_hours * 100.0).clip(0, 100).round(2)
 
-    # Korekta o nasycenie obłożenia (>65%): model uczy się faktycznego możliwego popytu,
-    # nie zaniżonego przez historyczny brak wolnych zasobów w szczycie sezonu.
-    util_excess = np.maximum(0.0, monthly["utilization_rate"] - 65.0) / 35.0
-    monthly["effective_demand"] = monthly["demand"] * (1.0 + 0.30 * util_excess)
-
     monthly = monthly.sort_values(["item_id", "period_month"]).reset_index(drop=True)
-    sorted_periods = sorted(monthly["period_month"].unique())
-    period_to_idx = {p: i for i, p in enumerate(sorted_periods)}
-    monthly["t_years"] = monthly["period_month"].map(period_to_idx) / 12.0
+    base_year = int(monthly["year"].min())
+    monthly["item_month"] = monthly["item_id"].astype(str) + "_" + monthly["month"].astype(str)
+    monthly["year_trend"] = monthly["year"] - base_year
 
-    # Trening modelu Regresji Poissona (GLM z funkcją wiążącą log)
-    X_train, item_cols, cat_cols, month_cols = build_design_matrix(monthly)
-    y_train = monthly["effective_demand"].values
+    # Prosty model Regresji Poissona na podstawowych cechach
+    feature_cols = ["item_id", "month", "item_month", "is_service", "quantity", "year_trend"]
+    X_train = pd.get_dummies(monthly[feature_cols], columns=["item_id", "month", "item_month"], dtype=float)
+    y_train = monthly["demand"]
 
-    model = make_pipeline(StandardScaler(), PoissonRegressor(alpha=0.1, max_iter=1000))
+    model = PoissonRegressor(alpha=0.005, max_iter=1000)
     model.fit(X_train, y_train)
 
     # Prognoza na kolejne 12 miesięcy od bieżącego miesiąca kalendarzowego
     current_period = pd.Period.now(freq="M")
     future_months = pd.period_range(current_period + 1, periods=12, freq="M").astype(str)
 
-    base_period = pd.Period(sorted_periods[0], freq="M")
     future_rows = []
     for fm in future_months:
-        fm_period = pd.Period(fm, freq="M")
-        months_since_start = (fm_period.year - base_period.year) * 12 + (fm_period.month - base_period.month)
         step_df = items_df.copy()
         step_df["period_month"] = fm
-        step_df["month"] = fm_period.month
+        step_df["year"] = int(fm[:4])
+        step_df["month"] = int(fm[5:])
         step_df["category_id"] = step_df["category_id"].fillna(0).astype(int)
         step_df["price"] = step_df["price"].fillna(0).astype(float)
         step_df["quantity"] = step_df["quantity"].fillna(1).astype(int)
         step_df["is_service"] = detect_is_service(step_df)
-        step_df["t_years"] = months_since_start / 12.0
+        step_df["item_month"] = step_df["item_id"].astype(str) + "_" + step_df["month"].astype(str)
+        step_df["year_trend"] = step_df["year"] - base_year
         future_rows.append(step_df)
 
     future_df = pd.concat(future_rows, ignore_index=True)
-    X_future, _, _, _ = build_design_matrix(future_df, item_cols, cat_cols, month_cols)
-    preds = np.round(np.clip(model.predict(X_future), 0, None)).astype(int)
-    future_df["forecasted_demand"] = preds
+    X_future = pd.get_dummies(future_df[feature_cols], columns=["item_id", "month", "item_month"], dtype=float)
+    X_future = X_future.reindex(columns=X_train.columns, fill_value=0.0)
 
-    future = future_df[["item_id", "period_month", "forecasted_demand"]].sort_values(
-        ["item_id", "period_month"]
-    )
+    future_df["forecasted_demand"] = np.round(np.clip(model.predict(X_future), 0, None)).astype(int)
+    future = future_df[["item_id", "period_month", "forecasted_demand"]].sort_values(["item_id", "period_month"])
     return monthly, future, future_months
 
 
