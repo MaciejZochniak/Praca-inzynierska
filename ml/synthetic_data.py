@@ -56,13 +56,12 @@ GUEST_NAMES = [
 
 
 def generate_synthetic_reservations(start_year=2021, start_month=1, months_count=72):
-    """Generuje syntetyczne rezerwacje dla 6 pełnych lat (2021-01 .. 2026-12)."""
     data = []
     reservation_id = 200  # zaczyna tworzyć rezerwacje od ID 200
 
     year, month = start_year, start_month
-    booked_items = []      # (item_id, start_time, end_time)
-    booked_employees = []  # (employee_id, start_time, end_time)
+    booked_items = [] # (item_id, start_time, end_time)
+    booked_employees = [] # (employee_id, start_time, end_time)
 
     for _ in range(months_count):
         # Organiczny wzrost popytu ok. +6% rocznie
