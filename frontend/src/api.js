@@ -8,9 +8,7 @@ export const THEME = {
   textMuted: '#64748b',
   white: '#ffffff',
   surface: '#f8fafc',
-  bgSoft: '#f8fafc',
   borderDefault: '#cbd5e1',
-  borderHover: '#475569',
   borderDivider: '#e2e8f0'
 }
 
@@ -19,11 +17,7 @@ export function isServiceItem(item) {
   const name = (item.name || '').toLowerCase()
   const catDesc = (item.category?.description || '').toLowerCase()
   const catId = item.category?.id || 0
-  return (
-    name.startsWith('usługa') ||
-    catDesc.includes('usług') ||
-    (catId >= 10 && catId < 50)
-  )
+  return name.startsWith('usługa') || catDesc.includes('usług') || (catId >= 10 && catId < 50)
 }
 
 export function cleanItemName(name) {
@@ -44,7 +38,7 @@ export function authHeaders(extra = {}) {
       return { Authorization: `Bearer ${user.token}`, ...extra }
     }
   } catch {
-    // brak poprawnej sesji w localStorage
+    // brak sesji
   }
   return { ...extra }
 }
@@ -57,4 +51,41 @@ export async function parseJsonSafe(res) {
   } catch {
     return { message: text }
   }
+}
+
+export function isServiceReservation(res) {
+  const name = (res.itemName || '').toLowerCase()
+  return (
+    name.includes('usługa') ||
+    name.includes('koszenie') ||
+    name.includes('aeracja') ||
+    name.includes('wertykulacja') ||
+    name.includes('cięcie') ||
+    name.includes('wycinka') ||
+    name.includes('zakładanie') ||
+    name.includes('karczowanie')
+  )
+}
+
+export function isConsultationRecord(res) {
+  return isServiceReservation(res) && (res.customerNotes || '').toUpperCase().startsWith('KONSULTACJA')
+}
+
+export function getStatusLabel(status, isService) {
+  if (status === 'COMPLETED') return { label: isService ? 'Ukończone' : 'Zakończone', color: '#15803d' }
+  if (status === 'CANCELLED') return { label: 'Anulowane', color: '#b91c1c' }
+  if (status === 'CONFIRMED' || status === 'IN_PROGRESS') return { label: 'W trakcie', color: '#334155' }
+  return { label: 'Oczekujące', color: '#475569' }
+}
+
+export function formatDateShort(val) {
+  if (!val) return '-'
+  return new Date(val).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+export function formatDateTimeShort(val) {
+  if (!val) return '-'
+  return new Date(val).toLocaleString('pl-PL', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  })
 }
