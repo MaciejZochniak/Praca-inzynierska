@@ -4,13 +4,12 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 
-# Stałe ziarno losowości — zapewnia powtarzalność wygenerowanych danych
+# Stałe ziarno losowości
 random.seed(251253)
 np.random.seed(251253)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Oferta firmy zgodna z backend/src/main/resources/data.sql
 # ID 1..9: sprzęt ogrodniczy, ID 10..15: usługi ogrodnicze
 ITEMS = [
     {"id": 1, "category_id": 1, "name": "Kosiarka spalinowa z napędem RM 248", "price": 90.0, "quantity": 5, "base_demand": 26},
@@ -41,7 +40,7 @@ SEASONALITY = {
 # Konta użytkowników i pracowników z data.sql
 REGISTERED_CLIENT_IDS = list(range(5, 35))
 SERVICE_EMPLOYEE_IDS = [3, 4, 35, 36, 37, 38, 39, 40]  # 8 pracowników usługowych
-EQUIPMENT_EMPLOYEE_IDS = [2, 41]                        # 2 pracowników sprzętowych
+EQUIPMENT_EMPLOYEE_IDS = [2, 41] # 2 pracowników sprzętowych
 
 GUEST_NAMES = [
     ("Tomasz Zieliński", "t.zielinski@example.com", "501202303"),
@@ -53,7 +52,6 @@ GUEST_NAMES = [
     ("Michał Mazur", "m.mazur@example.com", "507808909"),
     ("Joanna Krawczyk", "j.krawczyk@example.com", "608909101"),
 ]
-
 
 def generate_synthetic_reservations(start_year=2021, start_month=1, months_count=72):
     """Generuje syntetyczne rezerwacje dla 6 pełnych lat (2021-01 .. 2026-12)."""
