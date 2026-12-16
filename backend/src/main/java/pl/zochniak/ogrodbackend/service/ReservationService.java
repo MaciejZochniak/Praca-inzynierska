@@ -13,9 +13,9 @@ import pl.zochniak.ogrodbackend.entity.enums.Role;
 import pl.zochniak.ogrodbackend.repository.*;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -24,18 +24,17 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ReservationService {
 
+    private static final BigDecimal DELIVERY_FEE = BigDecimal.valueOf(50);
+    private static final List<ReservationStatus> ACTIVE_STATUSES = List.of(
+            ReservationStatus.PENDING,
+            ReservationStatus.CONFIRMED
+    );
+
     private final ReservationsRepository reservationsRepository;
     private final ItemRepository itemRepository;
     private final UserRepository userRepository;
     private final DeliveryRepository deliveryRepository;
     private final PaymentsRepository paymentsRepository;
-
-    private boolean isServiceItem(Item item) {
-        if (item == null) return false;
-        Long catId = item.getCategory() != null ? item.getCategory().getId() : 0L;
-        String name = item.getName() != null ? item.getName().toLowerCase() : "";
-        return catId >= 10 || name.startsWith("usługa");
-    }
 
     private ReservationResponse mapToResponse(Reservations r) {
         Item item = r.getItemId();
@@ -130,7 +129,7 @@ public class ReservationService {
             throw new IllegalArgumentException("Data końcowa nie może być wcześniejsza niż data początkowa.");
         }
         LocalDateTime fromDateTime = from.atStartOfDay();
-        LocalDateTime toDateTime = to.atTime(23, 59, 59);
+        LocalDateTime toDateTime = to.plusDays(1).atStartOfDay().minusNanos(1);
         return reservationsRepository.findHistoryForAdminBetween(fromDateTime, toDateTime).stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
@@ -162,6 +161,10 @@ public class ReservationService {
     ) {
         Reservations consultation = reservationsRepository.findById(consultationId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono konsultacji o ID: " + consultationId));
+
+        if (consultation.getStatus() == ReservationStatus.COMPLETED || consultation.getStatus() == ReservationStatus.CANCELLED) {
+            throw new IllegalStateException("Ta konsultacja została już zamknięta.");
+        }
 
         LocalDateTime now = LocalDateTime.now();
 
@@ -196,14 +199,15 @@ public class ReservationService {
         if (consultation.getDelivery() != null) {
             Delivery del = Delivery.builder()
                     .reservation(savedTask)
-                    .deliveryType(DeliveryType.DELIVERY)
+                    .deliveryType(consultation.getDelivery().getDeliveryType() != null
+                            ? consultation.getDelivery().getDeliveryType()
+                            : DeliveryType.DELIVERY)
                     .street(consultation.getDelivery().getStreet())
                     .city(consultation.getDelivery().getCity())
                     .postalCode(consultation.getDelivery().getPostalCode())
                     .cost(BigDecimal.ZERO)
                     .build();
-            Delivery savedDel = deliveryRepository.save(del);
-            savedTask.setDelivery(savedDel);
+            savedTask.setDelivery(deliveryRepository.save(del));
         }
 
         return mapToResponse(savedTask);
@@ -216,8 +220,11 @@ public class ReservationService {
 
     @Transactional
     public ReservationResponse createReservation(ReservationRequest request) {
-        if (request.getStartDate() == null || request.getEndDate() == null ||
-                !request.getEndDate().isAfter(request.getStartDate())) {
+        if (request.getItemId() == null) {
+            throw new IllegalArgumentException("Wymagane jest wskazanie pozycji oferty.");
+        }
+        if (request.getStartDate() == null || request.getEndDate() == null
+                || !request.getEndDate().isAfter(request.getStartDate())) {
             throw new IllegalArgumentException("Data zakończenia musi być późniejsza niż data rozpoczęcia.");
         }
 
@@ -228,93 +235,19 @@ public class ReservationService {
             throw new IllegalArgumentException("Wybrana oferta jest obecnie niedostępna.");
         }
 
-        boolean service = isServiceItem(item);
-
+        boolean service = item.isServiceItem();
         if (!service) {
-            List<Reservations> conflicts = reservationsRepository.findConflictingReservations(
-                    item.getId(),
-                    request.getStartDate(),
-                    request.getEndDate()
-            );
-            int availableQuantity = item.getQuantity() != null ? item.getQuantity() : 1;
-            if (conflicts.size() >= availableQuantity) {
-                throw new IllegalStateException("Wybrany termin jest już zajęty (brak wolnych sztuk).");
-            }
+            checkEquipmentStock(item, request.getStartDate(), request.getEndDate());
         }
 
-        List<User> employees = userRepository.findByRoleOrderByIdAsc(Role.EMPLOYEE);
-        User assignedEmployee = null;
-
-        if (!employees.isEmpty()) {
-            if (service) {
-                List<User> serviceWorkers = employees.stream()
-                        .filter(e -> e.getEmail() == null || !e.getEmail().toLowerCase().contains("sprzet"))
-                        .collect(Collectors.toList());
-                if (serviceWorkers.isEmpty()) {
-                    serviceWorkers = employees;
-                }
-
-                LocalDateTime dayStart = request.getStartDate().toLocalDate().atStartOfDay();
-                LocalDateTime dayEnd = request.getEndDate().toLocalDate().atTime(23, 59, 59);
-
-                for (User candidate : serviceWorkers) {
-                    List<Reservations> dayRecords = reservationsRepository.findEmployeeConflicts(
-                            candidate.getId(), dayStart, dayEnd
-                    );
-
-                    boolean isBusy = dayRecords.stream().anyMatch(existing -> {
-                        if (existing.getStatus() == ReservationStatus.COMPLETED) {
-                            return false;
-                        }
-                        if (existing.getStatus() == ReservationStatus.CONFIRMED) {
-                            return true;
-                        }
-                        return existing.getStartTime().isBefore(request.getEndDate())
-                                && existing.getEndTime().isAfter(request.getStartDate());
-                    });
-
-                    if (!isBusy) {
-                        assignedEmployee = candidate;
-                        break;
-                    }
-                }
-
-                if (assignedEmployee == null) {
-                    throw new IllegalStateException("Brak wolnego specjalisty o wybranej godzinie. Wybierz inną godzinę lub dzień.");
-                }
-            } else {
-                List<User> equipmentWorkers = employees.stream()
-                        .filter(e -> e.getEmail() != null && e.getEmail().toLowerCase().contains("sprzet"))
-                        .collect(Collectors.toList());
-                if (equipmentWorkers.isEmpty()) {
-                    equipmentWorkers = employees;
-                }
-                assignedEmployee = equipmentWorkers.get(0);
-            }
-        }
-
-        long days = Duration.between(request.getStartDate(), request.getEndDate()).toDays();
-        if (days <= 0) {
-            days = 1;
-        }
-        BigDecimal baseCost = item.getPrice().multiply(BigDecimal.valueOf(days));
+        User assignedEmployee = assignEmployee(service, request.getStartDate(), request.getEndDate());
         BigDecimal deliveryCost = (!service && request.getDeliveryType() == DeliveryType.DELIVERY)
-                ? BigDecimal.valueOf(50)
+                ? DELIVERY_FEE
                 : BigDecimal.ZERO;
-        BigDecimal totalCost = baseCost.add(deliveryCost);
+        BigDecimal totalCost = calculateTotalCost(item, request.getStartDate(), request.getEndDate(), deliveryCost);
 
-        User user = null;
-        if (request.getUserId() != null) {
-            user = userRepository.findById(request.getUserId()).orElse(null);
-        }
-        if (user == null && (request.getGuestName() == null || request.getGuestEmail() == null || request.getGuestPhone() == null)) {
-            throw new IllegalArgumentException("Wymagane są dane kontaktowe.");
-        }
-
-        String notes = request.getCustomerNotes();
-        if (service && (notes == null || !notes.startsWith("KONSULTACJA"))) {
-            notes = "KONSULTACJA TELEFONICZNA" + (notes != null && !notes.isBlank() ? " | " + notes : "");
-        }
+        User user = resolveCustomer(request);
+        String notes = formatNotes(service, request.getCustomerNotes());
 
         Reservations reservation = Reservations.builder()
                 .user(user)
@@ -330,38 +263,115 @@ public class ReservationService {
                 .customerNotes(notes)
                 .build();
 
-        Reservations savedReservation = reservationsRepository.save(reservation);
+        Reservations saved = reservationsRepository.save(reservation);
+        saveDeliveryAndPayment(saved, request, service, deliveryCost, totalCost);
 
+        ReservationResponse response = mapToResponse(saved);
+        response.setMessage(service
+                ? "Zgłoszenie konsultacji telefonicznej zostało przyjęte."
+                : "Rezerwacja została utworzona.");
+        return response;
+    }
+
+    private void checkEquipmentStock(Item item, LocalDateTime startDate, LocalDateTime endDate) {
+        List<Reservations> conflicts = reservationsRepository.findConflictingReservations(
+                item.getId(), startDate, endDate
+        );
+        int availableQuantity = item.getQuantity() != null ? item.getQuantity() : 1;
+        if (conflicts.size() >= availableQuantity) {
+            throw new IllegalStateException("Wybrany termin jest już zajęty (brak wolnych sztuk).");
+        }
+    }
+
+    private User assignEmployee(boolean service, LocalDateTime startDate, LocalDateTime endDate) {
+        List<User> employees = userRepository.findByRoleOrderByIdAsc(Role.EMPLOYEE);
+        if (employees.isEmpty()) {
+            return null;
+        }
+
+        if (service) {
+            List<User> serviceWorkers = employees.stream()
+                    .filter(e -> e.getEmail() == null || !e.getEmail().toLowerCase().contains("sprzet"))
+                    .toList();
+            if (serviceWorkers.isEmpty()) serviceWorkers = employees;
+
+            for (User candidate : serviceWorkers) {
+                if (reservationsRepository.findEmployeeConflicts(candidate.getId(), startDate, endDate).isEmpty()) {
+                    return candidate;
+                }
+            }
+            throw new IllegalStateException("Brak wolnego specjalisty o wybranej godzinie. Wybierz inną godzinę lub dzień.");
+        }
+
+        List<User> equipmentWorkers = employees.stream()
+                .filter(e -> e.getEmail() != null && e.getEmail().toLowerCase().contains("sprzet"))
+                .toList();
+        if (equipmentWorkers.isEmpty()) equipmentWorkers = employees;
+
+        // Równomierny przydział: wybieramy pracownika sprzętowego z najmniejszą liczbą bieżących zleceń
+        return equipmentWorkers.stream()
+                .min(Comparator.comparingLong(w ->
+                        reservationsRepository.countByAssignedEmployee_IdAndStatusIn(w.getId(), ACTIVE_STATUSES)))
+                .orElse(equipmentWorkers.get(0));
+    }
+
+    private BigDecimal calculateTotalCost(Item item, LocalDateTime startDate, LocalDateTime endDate, BigDecimal deliveryCost) {
+        long days = ChronoUnit.DAYS.between(startDate.toLocalDate(), endDate.toLocalDate()) + 1;
+        if (days <= 0) days = 1;
+        return item.getPrice().multiply(BigDecimal.valueOf(days)).add(deliveryCost);
+    }
+
+    private User resolveCustomer(ReservationRequest request) {
+        User user = null;
+        if (request.getUserId() != null) {
+            user = userRepository.findById(request.getUserId())
+                    .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono konta użytkownika."));
+        }
+        if (user == null && (isBlank(request.getGuestName()) || isBlank(request.getGuestEmail()) || isBlank(request.getGuestPhone()))) {
+            throw new IllegalArgumentException("Wymagane są dane kontaktowe.");
+        }
+        return user;
+    }
+
+    private String formatNotes(boolean service, String rawNotes) {
+        if (!service) return rawNotes;
+        if (rawNotes != null && rawNotes.startsWith("KONSULTACJA")) return rawNotes;
+        return "KONSULTACJA TELEFONICZNA" + (rawNotes != null && !rawNotes.isBlank() ? " | " + rawNotes : "");
+    }
+
+    private void saveDeliveryAndPayment(
+            Reservations saved,
+            ReservationRequest request,
+            boolean service,
+            BigDecimal deliveryCost,
+            BigDecimal totalCost
+    ) {
         DeliveryType effectiveDeliveryType = request.getDeliveryType() != null
                 ? request.getDeliveryType()
                 : (service ? DeliveryType.DELIVERY : DeliveryType.PICKUP);
 
         Delivery delivery = Delivery.builder()
-                .reservation(savedReservation)
+                .reservation(saved)
                 .deliveryType(effectiveDeliveryType)
                 .street(request.getStreet() != null ? request.getStreet() : "")
                 .city(request.getCity() != null ? request.getCity() : "")
                 .postalCode(request.getPostalCode() != null ? request.getPostalCode() : "")
                 .cost(deliveryCost)
                 .build();
-        Delivery savedDelivery = deliveryRepository.save(delivery);
-        savedReservation.setDelivery(savedDelivery);
+        saved.setDelivery(deliveryRepository.save(delivery));
 
         if (!service && request.getPaymentType() != null) {
             Payments payment = Payments.builder()
-                    .reservation(savedReservation)
+                    .reservation(saved)
                     .paymentType(request.getPaymentType())
                     .amount(totalCost)
                     .status(PaymentStatus.PENDING)
                     .build();
-            Payments savedPayment = paymentsRepository.save(payment);
-            savedReservation.setPayment(savedPayment);
+            saved.setPayment(paymentsRepository.save(payment));
         }
+    }
 
-        ReservationResponse response = mapToResponse(savedReservation);
-        response.setMessage(service
-                ? "Zgłoszenie konsultacji telefonicznej zostało przyjęte."
-                : "Rezerwacja została utworzona.");
-        return response;
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 }

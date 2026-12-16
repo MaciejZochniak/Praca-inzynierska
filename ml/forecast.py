@@ -39,13 +39,14 @@ def load_data_from_csv():
         .reset_index()
     )
     items_df = (
-        raw[["item_id", "category_id", "item_name", "unit_price", "quantity"]]
+        raw[["item_id", "category_id", "item_name", "quantity"]]
         .drop_duplicates(subset=["item_id"])
-        .rename(columns={"unit_price": "price"})
         .sort_values("item_id")
         .reset_index(drop=True)
     )
-    items_df["category_description"] = np.where(items_df["item_id"] >= 10, "usługi", "sprzęt")
+    items_df["category_description"] = np.where(
+        (items_df["category_id"] >= 10) & (items_df["category_id"] < 50), "usługi", "sprzęt"
+    )
     return raw_monthly, items_df
 
 
@@ -55,8 +56,16 @@ def load_data_from_db(conn):
             r.id,
             r.item_id,
             TO_CHAR(r.start_time, 'YYYY-MM') AS period_month,
-            GREATEST(EXTRACT(EPOCH FROM (r.end_time - r.start_time)) / 3600.0, 1.0) AS rental_hours
+            CASE
+                WHEN COALESCE(i.category_id, 0) BETWEEN 10 AND 49
+                  OR LOWER(i.name) LIKE 'usługa%'
+                  OR LOWER(COALESCE(c.description, '')) LIKE '%usług%'
+                THEN GREATEST(((r.end_time::date - r.start_time::date) + 1) * 8.0, 8.0)
+                ELSE GREATEST(EXTRACT(EPOCH FROM (r.end_time - r.start_time)) / 3600.0, 1.0)
+            END AS rental_hours
         FROM reservations r
+        JOIN items i ON i.id = r.item_id
+        LEFT JOIN categories c ON c.id = i.category_id
         WHERE r.status = 'COMPLETED'
           AND r.item_id IS NOT NULL
     """
@@ -68,7 +77,6 @@ def load_data_from_db(conn):
             i.category_id,
             i.name AS item_name,
             c.description AS category_description,
-            i.price,
             COALESCE(i.quantity, 1) AS quantity
         FROM items i
         LEFT JOIN categories c ON c.id = i.category_id
@@ -124,7 +132,6 @@ def prepare_monthly_and_forecast(raw_monthly: pd.DataFrame, items_df: pd.DataFra
     monthly["year"] = monthly["period_month"].str[:4].astype(int)
     monthly["month"] = monthly["period_month"].str[5:].astype(int)
     monthly["category_id"] = monthly["category_id"].fillna(0).astype(int)
-    monthly["price"] = monthly["price"].fillna(0).astype(float)
     monthly["quantity"] = monthly["quantity"].fillna(1).astype(int)
     monthly["is_service"] = detect_is_service(monthly)
 
@@ -145,9 +152,11 @@ def prepare_monthly_and_forecast(raw_monthly: pd.DataFrame, items_df: pd.DataFra
     model = PoissonRegressor(alpha=0.005, max_iter=1000)
     model.fit(X_train, y_train)
 
-    # Prognoza na kolejne 12 miesięcy od bieżącego miesiąca kalendarzowego
+    # Prognoza na kolejne 12 miesięcy po ostatnim miesiącu historii (lub bieżącym, jeśli jest późniejszy)
     current_period = pd.Period.now(freq="M")
-    future_months = pd.period_range(current_period + 1, periods=12, freq="M").astype(str)
+    last_hist_period = pd.Period(monthly["period_month"].max(), freq="M")
+    forecast_start = max(current_period, last_hist_period) + 1
+    future_months = pd.period_range(forecast_start, periods=12, freq="M").astype(str)
 
     future_rows = []
     for fm in future_months:
@@ -156,7 +165,6 @@ def prepare_monthly_and_forecast(raw_monthly: pd.DataFrame, items_df: pd.DataFra
         step_df["year"] = int(fm[:4])
         step_df["month"] = int(fm[5:])
         step_df["category_id"] = step_df["category_id"].fillna(0).astype(int)
-        step_df["price"] = step_df["price"].fillna(0).astype(float)
         step_df["quantity"] = step_df["quantity"].fillna(1).astype(int)
         step_df["is_service"] = detect_is_service(step_df)
         step_df["item_month"] = step_df["item_id"].astype(str) + "_" + step_df["month"].astype(str)
@@ -175,6 +183,8 @@ def prepare_monthly_and_forecast(raw_monthly: pd.DataFrame, items_df: pd.DataFra
 def export_sql(monthly: pd.DataFrame, future: pd.DataFrame, sql_paths: list[str]):
     columns = "item_id, total_rental_hours, utilization_rate, month, forecasted_demand"
     for path in sql_paths:
+        if not os.path.isdir(os.path.dirname(path)):
+            continue
         with open(path, "w", encoding="utf-8") as f:
             f.write("BEGIN;\nTRUNCATE TABLE equipment_analytics RESTART IDENTITY;\n")
             for r in monthly.itertuples():

@@ -1,30 +1,31 @@
 package pl.zochniak.ogrodbackend.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import pl.zochniak.ogrodbackend.dto.request.ItemRequest;
 import pl.zochniak.ogrodbackend.entity.Category;
 import pl.zochniak.ogrodbackend.entity.Item;
 import pl.zochniak.ogrodbackend.entity.Reservations;
+import pl.zochniak.ogrodbackend.repository.AnalyticsRepository;
 import pl.zochniak.ogrodbackend.repository.CategoryRepository;
 import pl.zochniak.ogrodbackend.repository.ItemRepository;
 import pl.zochniak.ogrodbackend.repository.ReservationsRepository;
 
-import java.math.BigDecimal;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/items")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "*")
 public class ItemController {
 
     private final ItemRepository itemRepository;
     private final CategoryRepository categoryRepository;
     private final ReservationsRepository reservationsRepository;
+    private final AnalyticsRepository analyticsRepository;
 
     @GetMapping
     public List<Item> getAllItems() {
@@ -43,49 +44,51 @@ public class ItemController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    private Category resolveOrCreateCategory(Map<String, Object> body, boolean isService) {
-        Object newCatObj = body.get("newCategoryName");
-        if (newCatObj != null && !newCatObj.toString().trim().isEmpty()) {
-            String newCatName = newCatObj.toString().trim();
+    private Category resolveOrCreateCategory(Long categoryId, String newCategoryName, boolean isService) {
+        if (newCategoryName != null && !newCategoryName.trim().isEmpty()) {
             Category newCategory = Category.builder()
-                    .name(newCatName)
+                    .name(newCategoryName.trim())
                     .description(isService ? "Kategoria usług ogrodniczych" : "Kategoria sprzętu ogrodniczego")
                     .build();
             return categoryRepository.save(newCategory);
         }
 
-        if (body.get("categoryId") != null) {
-            Long categoryId = Long.valueOf(body.get("categoryId").toString());
+        if (categoryId != null) {
             return categoryRepository.findById(categoryId)
                     .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono wybranej kategorii."));
         }
         throw new IllegalArgumentException("Wybierz kategorię lub wpisz nazwę nowej kategorii.");
     }
 
+    private boolean isServiceCategory(Category category) {
+        if (category == null) return false;
+        String desc = category.getDescription() != null ? category.getDescription().toLowerCase() : "";
+        long id = category.getId() != null ? category.getId() : 0L;
+        return desc.contains("usług") || (id >= 10 && id < 50);
+    }
+
     @PostMapping
     @Transactional
-    public ResponseEntity<Item> createItem(@RequestBody Map<String, Object> body) {
-        String itemType = body.get("itemType") != null ? body.get("itemType").toString() : "EQUIPMENT";
-        boolean isService = "SERVICE".equalsIgnoreCase(itemType);
+    public ResponseEntity<Item> createItem(@Valid @RequestBody ItemRequest request) {
+        boolean isService = "SERVICE".equalsIgnoreCase(request.getItemType());
+        Category category = resolveOrCreateCategory(request.getCategoryId(), request.getNewCategoryName(), isService);
 
-        Category category = resolveOrCreateCategory(body, isService);
-        if (!isService && category.getId() != null && category.getId() >= 10 && body.get("newCategoryName") == null) {
-            isService = true;
+        if (!isService && (request.getNewCategoryName() == null || request.getNewCategoryName().isBlank())) {
+            isService = isServiceCategory(category);
         }
 
-        String name = body.get("name").toString().trim();
+        String name = request.getName().trim();
         if (isService && !name.toLowerCase().startsWith("usługa:")) {
             name = "Usługa: " + name;
         }
 
-        String brand = body.get("brand") != null && !body.get("brand").toString().isBlank()
-                ? body.get("brand").toString().trim()
+        String brand = request.getBrand() != null && !request.getBrand().isBlank()
+                ? request.getBrand().trim()
                 : null;
-        String description = body.get("description") != null ? body.get("description").toString().trim() : "";
-        BigDecimal price = new BigDecimal(body.get("price").toString());
-        Integer quantity = body.get("quantity") != null ? Integer.valueOf(body.get("quantity").toString()) : 1;
-        String imageUrl = body.get("imageUrl") != null && !body.get("imageUrl").toString().isBlank()
-                ? body.get("imageUrl").toString().trim()
+        String description = request.getDescription() != null ? request.getDescription().trim() : "";
+        int quantity = request.getQuantity() != null ? request.getQuantity() : 1;
+        String imageUrl = request.getImageUrl() != null && !request.getImageUrl().isBlank()
+                ? request.getImageUrl().trim()
                 : "/images/kosiarka.jpg";
 
         Item item = Item.builder()
@@ -93,9 +96,9 @@ public class ItemController {
                 .name(name)
                 .brand(brand)
                 .description(description)
-                .price(price)
+                .price(request.getPrice())
                 .quantity(quantity)
-                .isAvailable(true)
+                .isAvailable(request.getIsAvailable() != null ? request.getIsAvailable() : true)
                 .imageUrl(imageUrl)
                 .build();
 
@@ -104,42 +107,39 @@ public class ItemController {
 
     @PutMapping("/{id}")
     @Transactional
-    public ResponseEntity<Item> updateItem(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    public ResponseEntity<Item> updateItem(@PathVariable Long id, @Valid @RequestBody ItemRequest request) {
         Item item = itemRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono oferty o ID: " + id));
 
-        String itemType = body.get("itemType") != null ? body.get("itemType").toString() : "";
-        boolean isService = "SERVICE".equalsIgnoreCase(itemType)
-                || (item.getName() != null && item.getName().toLowerCase().startsWith("usługa:"));
+        boolean isService = "SERVICE".equalsIgnoreCase(request.getItemType()) || item.isServiceItem();
 
-        if (body.get("newCategoryName") != null || body.get("categoryId") != null) {
-            Category category = resolveOrCreateCategory(body, isService);
+        if ((request.getNewCategoryName() != null && !request.getNewCategoryName().isBlank())
+                || request.getCategoryId() != null) {
+            Category category = resolveOrCreateCategory(request.getCategoryId(), request.getNewCategoryName(), isService);
             item.setCategory(category);
         }
 
-        if (body.get("name") != null) {
-            String name = body.get("name").toString().trim();
-            if (isService && !name.toLowerCase().startsWith("usługa:")) {
-                name = "Usługa: " + name;
-            }
-            item.setName(name);
+        String name = request.getName().trim();
+        if (isService && !name.toLowerCase().startsWith("usługa:")) {
+            name = "Usługa: " + name;
         }
+        item.setName(name);
 
-        item.setBrand(body.get("brand") != null && !body.get("brand").toString().isBlank()
-                ? body.get("brand").toString().trim()
-                : null);
-
-        if (body.get("description") != null) {
-            item.setDescription(body.get("description").toString().trim());
+        if (request.getBrand() != null) {
+            item.setBrand(request.getBrand().isBlank() ? null : request.getBrand().trim());
         }
-        if (body.get("price") != null) {
-            item.setPrice(new BigDecimal(body.get("price").toString()));
+        if (request.getDescription() != null) {
+            item.setDescription(request.getDescription().trim());
         }
-        if (body.get("quantity") != null) {
-            item.setQuantity(Integer.valueOf(body.get("quantity").toString()));
+        item.setPrice(request.getPrice());
+        if (request.getQuantity() != null) {
+            item.setQuantity(request.getQuantity());
         }
-        if (body.get("imageUrl") != null && !body.get("imageUrl").toString().isBlank()) {
-            item.setImageUrl(body.get("imageUrl").toString().trim());
+        if (request.getIsAvailable() != null) {
+            item.setIsAvailable(request.getIsAvailable());
+        }
+        if (request.getImageUrl() != null && !request.getImageUrl().isBlank()) {
+            item.setImageUrl(request.getImageUrl().trim());
         }
 
         return ResponseEntity.ok(itemRepository.save(item));
@@ -148,6 +148,10 @@ public class ItemController {
     @DeleteMapping("/{id}")
     @Transactional
     public ResponseEntity<Void> deleteItem(@PathVariable Long id) {
+        if (!itemRepository.existsById(id)) {
+            throw new IllegalArgumentException("Nie znaleziono oferty o ID: " + id);
+        }
+        analyticsRepository.deleteByItemId_Id(id);
         List<Reservations> related = reservationsRepository.findByItemId_Id(id);
         if (!related.isEmpty()) {
             reservationsRepository.deleteAll(related);

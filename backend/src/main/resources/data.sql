@@ -98,10 +98,8 @@ VALUES
   (110, 5, 4, 10, '2026-11-19 08:00:00', '2026-11-20 16:00:00', 700.00, 'PENDING', NOW())
 ON CONFLICT (id) DO NOTHING;
 
--- nowe zamówienia od dostępnego ID
-SELECT setval(pg_get_serial_sequence('reservations', 'id'), COALESCE((SELECT MAX(id) FROM reservations), 1) + 1, false);
-
-ALTER SEQUENCE IF EXISTS categories_id_seq RESTART WITH 50;
-ALTER SEQUENCE IF EXISTS items_id_seq RESTART WITH 50;
-ALTER SEQUENCE IF EXISTS users_id_seq RESTART WITH 50;
-ALTER SEQUENCE IF EXISTS reservations_id_seq RESTART WITH 200;
+-- Nowe rekordy startują co najmniej od ID 50 / 200 i nigdy nie cofają się przy restarcie
+SELECT setval(pg_get_serial_sequence('categories', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM categories), 0) + 1, 50), false);
+SELECT setval(pg_get_serial_sequence('items', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM items), 0) + 1, 50), false);
+SELECT setval(pg_get_serial_sequence('users', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM users), 0) + 1, 50), false);
+SELECT setval(pg_get_serial_sequence('reservations', 'id'), GREATEST(COALESCE((SELECT MAX(id) FROM reservations), 0) + 1, 200), false);

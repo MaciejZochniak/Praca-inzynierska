@@ -1,5 +1,6 @@
 package pl.zochniak.ogrodbackend.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -50,4 +51,17 @@ public class Item {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    @Transient
+    @JsonIgnore
+    public boolean isServiceItem() {
+        String itemName = name != null ? name.toLowerCase() : "";
+        String catDesc = (category != null && category.getDescription() != null)
+                ? category.getDescription().toLowerCase()
+                : "";
+        long catId = (category != null && category.getId() != null) ? category.getId() : 0L;
+        return itemName.startsWith("usługa")
+                || catDesc.contains("usług")
+                || (catId >= 10 && catId < 50);
+    }
 }

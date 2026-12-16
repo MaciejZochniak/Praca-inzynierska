@@ -1,11 +1,52 @@
-# Systemu-rezerwacji-uslug-i-sprzetu-ogrodniczego-z-modulem-analizy-wykorzystania-zasobow
-Projekt i implementacja internetowego systemu rezerwacji usług i sprzętu ogrodniczego z modułem analizy wykorzystania zasobów (pl)
-Design and implementation of a web-based system for reservation and management of gardening services and equipment with a resource utilization analysis module (en)
+# GardenBooking 
+## instrukcja uruchomienia
 
-Zbudowanie dockera
+## 1. Do pobrania
+- **Docker Desktop**
+- **Git**
+
+Java, Spring, Python, Node.js, PostgreSQL instalują się automatycznie w kontenerach:
+- PostgreSQL (`postgres:16-alpine`) w `db` (`docker/docker-compose.yml`).
+- Java (JDK 21), Spring Boot (Maven), Python 3 + biblioteki ML (`pandas`, `numpy`, `scikit-learn`, `psycopg2-binary`) w `backend` (`backend/Dockerfile`).
+- Node.js, React i Vite (`npm install`) w `frontend` (`frontend/Dockerfile`).
+
+## 2. Pobranie projektu
+W terminalu wykonaj:
+
+```bash
+git clone https://github.com/MaciejZochniak/Praca-inzynierska.git
+cd Praca-inzynierska
+```
+
+## 3. Uruchomienie całej aplikacji
+W terminalu w folderze projektu (`Praca-inzynierska`) przejdź do folderu (`docker`) i uruchom aplikację:
+
+```bash
+cd docker
 docker compose up --build
+```
 
+(Można użyć `docker compose up -d --build`, żeby kontenery działały w tle)
 
-Uruchomienie skryptu generującego zbiór losowych danych syntetycznych
-cd ml
-python synthetic_data.py
+Usługi:
+- Strona (Frontend): `http://localhost:5173`
+- Backend API: `http://localhost:8080`:
+  Przkyładowo:
+  - Lista całego sprzętu i usług: `http://localhost:8080/api/items`
+  - Szczegóły konkretnej oferty (np. id `1`): `http://localhost:8080/api/items/1`
+  - Lista kategorii oferty: `http://localhost:8080/api/items/categories`
+  - Zajęte terminy danej oferty (np. id `1`): `http://localhost:8080/api/reservations/item/1`
+- Baza PostgreSQL: `localhost:5432` (baza `ogrod_db`, user `postgres`, hasło `password`)
+
+## 4. Zatrzymanie aplikacji
+W folderze `docker` uruchom:
+
+```bash
+docker compose down
+```
+
+lub żeby zatrzymać aplikację i usunąć dane z bazy:
+
+```bash
+docker compose down -v
+```
