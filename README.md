@@ -2,14 +2,13 @@
 ## instrukcja uruchomienia
 
 ## 1. Do pobrania
-- **Docker Desktop** — wymagany do uruchomienia całej aplikacji
-- **Git** — do pobrania repozytorium
+- **Docker Desktop**
+- **Git**
 
-
-Javy, Springa, Pythona, Node.js ani PostgreSQL nie trzeba instalować ręcznie — instalują się automatycznie w kontenerach:
-- PostgreSQL (`postgres:16-alpine`) w kontenerze `db` (`docker/docker-compose.yml`).
-- Java (JDK 21), Spring Boot (Maven), Python 3 + biblioteki ML (`pandas`, `numpy`, `scikit-learn`, `psycopg2-binary`) w kontenerze `backend` (`backend/Dockerfile`).
-- Node.js, React i Vite (`npm install`) w kontenerze `frontend` (`frontend/Dockerfile`).
+Java, Spring, Python, Node.js, PostgreSQL instalują się automatycznie w kontenerach:
+- PostgreSQL (`postgres:16-alpine`) w `db` (`docker/docker-compose.yml`).
+- Java (JDK 21), Spring Boot (Maven), Python 3 + biblioteki ML (`pandas`, `numpy`, `scikit-learn`, `psycopg2-binary`) w `backend` (`backend/Dockerfile`).
+- Node.js, React i Vite (`npm install`) w `frontend` (`frontend/Dockerfile`).
 
 ## 2. Pobranie projektu
 W terminalu wykonaj:
@@ -32,6 +31,7 @@ docker compose up --build
 Usługi:
 - Strona (Frontend): `http://localhost:5173`
 - Backend API: `http://localhost:8080`:
+  Przkyładowo:
   - Lista całego sprzętu i usług: `http://localhost:8080/api/items`
   - Szczegóły konkretnej oferty (np. id `1`): `http://localhost:8080/api/items/1`
   - Lista kategorii oferty: `http://localhost:8080/api/items/categories`
