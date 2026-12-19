@@ -12,21 +12,21 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ID 1..9: sprzęt ogrodniczy, ID 10..15: usługi ogrodnicze
 ITEMS = [
-    {"id": 1, "category_id": 1, "name": "Kosiarka spalinowa z napędem RM 248", "price": 90.0, "quantity": 5, "base_demand": 26},
-    {"id": 2, "category_id": 1, "name": "Wertykulator spalinowy Combi Care 38", "price": 110.0, "quantity": 4, "base_demand": 18},
-    {"id": 3, "category_id": 1, "name": "Traktorek kosiarka TS 138", "price": 280.0, "quantity": 3, "base_demand": 14},
-    {"id": 4, "category_id": 2, "name": "Glebogryzarka spalinowa FJ 500", "price": 140.0, "quantity": 5, "base_demand": 22},
-    {"id": 5, "category_id": 2, "name": "Zagęszczarka gruntu 90 kg VP 1550", "price": 120.0, "quantity": 4, "base_demand": 17},
-    {"id": 6, "category_id": 3, "name": "Pilarka łańcuchowa MS 261", "price": 85.0, "quantity": 6, "base_demand": 24},
-    {"id": 7, "category_id": 3, "name": "Nożyce spalinowe do żywopłotu HS 45", "price": 75.0, "quantity": 5, "base_demand": 21},
-    {"id": 8, "category_id": 4, "name": "Myjka ciśnieniowa K7 Professional", "price": 95.0, "quantity": 5, "base_demand": 22},
-    {"id": 9, "category_id": 4, "name": "Rębak do gałęzi spalinowy RAMBO HC15", "price": 160.0, "quantity": 3, "base_demand": 14},
-    {"id": 10, "category_id": 10, "name": "Usługa: Kompleksowe koszenie trawnika", "price": 350.0, "quantity": 4, "base_demand": 18},
-    {"id": 11, "category_id": 10, "name": "Usługa: Wertykulacja i aeracja trawnika", "price": 420.0, "quantity": 3, "base_demand": 14},
-    {"id": 12, "category_id": 11, "name": "Usługa: Cięcie żywopłotów i formowanie krzewów", "price": 300.0, "quantity": 3, "base_demand": 15},
-    {"id": 13, "category_id": 11, "name": "Usługa: Wycinka i cięcie pielęgnacyjne drzew", "price": 600.0, "quantity": 3, "base_demand": 12},
-    {"id": 14, "category_id": 12, "name": "Usługa: Zakładanie trawnika z siewu / rolki", "price": 800.0, "quantity": 3, "base_demand": 13},
-    {"id": 15, "category_id": 13, "name": "Usługa: Karczowanie i czyszczenie działki", "price": 950.0, "quantity": 3, "base_demand": 11},
+    {"id": 1, "category_id": 1, "name": "Kosiarka spalinowa z napędem", "price": 100.0, "quantity": 5, "base_demand": 26},
+    {"id": 2, "category_id": 1, "name": "Wertykulator spalinowy", "price": 130.0, "quantity": 4, "base_demand": 18},
+    {"id": 3, "category_id": 1, "name": "Traktorek kosiarka", "price": 300.0, "quantity": 3, "base_demand": 14},
+    {"id": 4, "category_id": 2, "name": "Glebogryzarka spalinowa", "price": 180.0, "quantity": 5, "base_demand": 22},
+    {"id": 5, "category_id": 2, "name": "Zagęszczarka gruntu", "price": 160.0, "quantity": 4, "base_demand": 17},
+    {"id": 6, "category_id": 3, "name": "Pilarka łańcuchowa spalinowa", "price": 90.0, "quantity": 6, "base_demand": 24},
+    {"id": 7, "category_id": 3, "name": "Nożyce akumulatorowe do żywopłotu", "price": 60.0, "quantity": 5, "base_demand": 21},
+    {"id": 8, "category_id": 4, "name": "Myjka ciśnieniowa", "price": 80.0, "quantity": 5, "base_demand": 22},
+    {"id": 9, "category_id": 4, "name": "Rozdrabniacz (rębak) do gałęzi", "price": 85.0, "quantity": 3, "base_demand": 14},
+    {"id": 10, "category_id": 10, "name": "Usługa: Kompleksowe koszenie trawnika", "price": 250.0, "quantity": 4, "base_demand": 18},
+    {"id": 11, "category_id": 10, "name": "Usługa: Wertykulacja i aeracja trawnika", "price": 350.0, "quantity": 3, "base_demand": 14},
+    {"id": 12, "category_id": 11, "name": "Usługa: Cięcie żywopłotów i formowanie krzewów", "price": 250.0, "quantity": 3, "base_demand": 15},
+    {"id": 13, "category_id": 11, "name": "Usługa: Wycinka i cięcie pielęgnacyjne drzew", "price": 700.0, "quantity": 3, "base_demand": 12},
+    {"id": 14, "category_id": 12, "name": "Usługa: Zakładanie trawnika z siewu / rolki", "price": 1200.0, "quantity": 3, "base_demand": 13},
+    {"id": 15, "category_id": 13, "name": "Usługa: Karczowanie i czyszczenie działki", "price": 1500.0, "quantity": 3, "base_demand": 11},
 ]
 
 # Sezonowość popytu w ciągu roku (1 = styczeń, 12 = grudzień)

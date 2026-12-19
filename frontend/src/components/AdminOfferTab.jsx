@@ -111,8 +111,7 @@ export default function AdminOfferTab() {
 
     if (formMode.itemType === 'EQUIPMENT') {
       const brandTrim = (formData.brand || '').trim()
-      if (!brandTrim) errs.brand = 'Wpisz markę'
-      else if (brandTrim.length > 100) errs.brand = 'Nazwa marki jest za długa'
+      if (brandTrim.length > 100) errs.brand = 'Nazwa marki jest za długa'
     }
 
     if (isNewCat) {
@@ -159,7 +158,7 @@ export default function AdminOfferTab() {
           categoryId: isNewCat ? null : Number(formData.categoryId),
           newCategoryName: isNewCat ? formData.newCategoryName.trim() : null,
           name: nameTrim,
-          brand: formMode.itemType === 'EQUIPMENT' ? formData.brand.trim() : null,
+          brand: formMode.itemType === 'EQUIPMENT' ? (formData.brand.trim() || null) : null,
           description: descTrim,
           price: priceNum,
           quantity: Number(formData.quantity) || 1,
@@ -328,7 +327,7 @@ export default function AdminOfferTab() {
                 </div>
                 {formMode.itemType === 'EQUIPMENT' && (
                   <div>
-                    <label className="field-label">Marka / Producent</label>
+                    <label className="field-label">Marka / Producent (opcjonalnie)</label>
                     <input className={fieldInputClass('input', fieldErrors.brand)} value={formData.brand} onChange={(e) => { setFormData({ ...formData, brand: e.target.value }); clearFieldError('brand') }} />
                     {fieldErrors.brand && <span className="field-error">{fieldErrors.brand}</span>}
                   </div>
