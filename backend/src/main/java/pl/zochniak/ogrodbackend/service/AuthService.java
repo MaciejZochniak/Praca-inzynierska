@@ -1,6 +1,7 @@
 package pl.zochniak.ogrodbackend.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,7 +53,17 @@ public class AuthService {
                 .role(Role.CLIENT)
                 .build();
 
-        User savedUser = userRepository.save(user);
+        User savedUser;
+        try {
+            savedUser = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            Throwable root = e.getMostSpecificCause();
+            String msg = root != null && root.getMessage() != null ? root.getMessage().toLowerCase() : "";
+            if (msg.contains("email") || msg.contains("duplicate key") || msg.contains("unique")) {
+                throw new FieldValidationException("email", "Ten e-mail jest już zajęty");
+            }
+            throw e;
+        }
         return buildAuthResponse(savedUser, "Rejestracja zakończona sukcesem.");
     }
 

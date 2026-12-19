@@ -150,8 +150,21 @@ public class ReservationService {
 
     @Transactional
     public ReservationResponse updateReservationStatus(Long reservationId, ReservationStatus newStatus) {
-        Reservations res = reservationsRepository.findById(reservationId)
+        Reservations res = reservationsRepository.findByIdWithLock(reservationId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono rezerwacji o ID: " + reservationId));
+
+        boolean wasInactive = res.getStatus() == ReservationStatus.CANCELLED
+                || res.getStatus() == ReservationStatus.COMPLETED;
+        boolean becomesActive = newStatus == ReservationStatus.PENDING
+                || newStatus == ReservationStatus.CONFIRMED;
+
+        // Przy ponownym aktywowaniu sprzętu blokujemy ofertę i sprawdzamy dostępność sztuk
+        if (wasInactive && becomesActive && res.getItemId() != null && !res.getItemId().isServiceItem()) {
+            Item lockedItem = itemRepository.findByIdWithLock(res.getItemId().getId())
+                    .orElse(res.getItemId());
+            checkEquipmentStock(lockedItem, res.getStartTime(), res.getEndTime());
+        }
+
         res.setStatus(newStatus);
         return mapToResponse(reservationsRepository.save(res));
     }
@@ -163,7 +176,11 @@ public class ReservationService {
             String estimatedDuration,
             String details
     ) {
-        Reservations consultation = reservationsRepository.findById(consultationId)
+        if (agreedPrice == null || agreedPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new FieldValidationException("agreedPrice", "Kwota musi być większa od 0");
+        }
+
+        Reservations consultation = reservationsRepository.findByIdWithLock(consultationId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono konsultacji o ID: " + consultationId));
 
         if (consultation.getStatus() == ReservationStatus.COMPLETED || consultation.getStatus() == ReservationStatus.CANCELLED) {
@@ -355,16 +372,17 @@ public class ReservationService {
     }
 
     private User assignEmployee(boolean service, LocalDateTime startDate, LocalDateTime endDate) {
-        List<User> employees = userRepository.findByRoleOrderByIdAsc(Role.EMPLOYEE);
-        if (employees.isEmpty()) {
-            return null;
-        }
-
         if (service) {
-            List<User> serviceWorkers = employees.stream()
+            // Blokujemy wiersze pracowników w stałej kolejności ID, aby równoległe rezerwacje
+            // różnych usług nie przypisały tego samego specjalisty na ten sam termin
+            List<User> lockedEmployees = userRepository.findByRoleOrderByIdAscWithLock(Role.EMPLOYEE);
+            if (lockedEmployees.isEmpty()) {
+                return null;
+            }
+            List<User> serviceWorkers = lockedEmployees.stream()
                     .filter(e -> e.getEmail() == null || !e.getEmail().toLowerCase().contains("sprzet"))
                     .toList();
-            if (serviceWorkers.isEmpty()) serviceWorkers = employees;
+            if (serviceWorkers.isEmpty()) serviceWorkers = lockedEmployees;
 
             for (User candidate : serviceWorkers) {
                 if (reservationsRepository.findEmployeeConflicts(candidate.getId(), startDate, endDate).isEmpty()) {
@@ -372,6 +390,11 @@ public class ReservationService {
                 }
             }
             throw new IllegalStateException("Brak wolnego specjalisty o wybranej godzinie. Wybierz inną godzinę lub dzień.");
+        }
+
+        List<User> employees = userRepository.findByRoleOrderByIdAsc(Role.EMPLOYEE);
+        if (employees.isEmpty()) {
+            return null;
         }
 
         List<User> equipmentWorkers = employees.stream()

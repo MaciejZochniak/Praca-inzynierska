@@ -94,7 +94,7 @@ public class ReservationController {
             @PathVariable Long consultationId,
             @Valid @RequestBody ConfirmConsultationRequest request
     ) {
-        BigDecimal agreedPrice = request.getAgreedPrice() != null ? request.getAgreedPrice() : BigDecimal.ZERO;
+        BigDecimal agreedPrice = request.getAgreedPrice();
         String estimatedDuration = request.getEstimatedDuration() != null && !request.getEstimatedDuration().isBlank()
                 ? request.getEstimatedDuration().trim()
                 : "1 dzień";

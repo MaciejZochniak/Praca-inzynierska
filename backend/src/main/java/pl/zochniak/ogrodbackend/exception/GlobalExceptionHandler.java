@@ -2,6 +2,7 @@ package pl.zochniak.ogrodbackend.exception;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -149,6 +150,14 @@ public class GlobalExceptionHandler {
             message = "Nieprawidłowe dane";
         }
         return ResponseEntity.badRequest().body(Map.of("message", message));
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, String>> handleLockFailure(PessimisticLockingFailureException e) {
+        log.warn("Concurrent lock failure: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "message", "Trwa równoczesna modyfikacja tej oferty — spróbuj ponownie za chwilę"
+        ));
     }
 
     @ExceptionHandler(Exception.class)

@@ -10,6 +10,7 @@ import pl.zochniak.ogrodbackend.dto.request.ItemRequest;
 import pl.zochniak.ogrodbackend.entity.Category;
 import pl.zochniak.ogrodbackend.entity.Item;
 import pl.zochniak.ogrodbackend.entity.Reservations;
+import pl.zochniak.ogrodbackend.entity.enums.ReservationStatus;
 import pl.zochniak.ogrodbackend.exception.FieldValidationException;
 import pl.zochniak.ogrodbackend.repository.AnalyticsRepository;
 import pl.zochniak.ogrodbackend.repository.CategoryRepository;
@@ -156,14 +157,26 @@ public class ItemController {
     @DeleteMapping("/{id}")
     @Transactional
     public ResponseEntity<Void> deleteItem(@PathVariable Long id) {
-        if (!itemRepository.existsById(id)) {
-            throw new IllegalArgumentException("Nie znaleziono oferty o ID: " + id);
-        }
-        analyticsRepository.deleteByItemId_Id(id);
+        itemRepository.findByIdWithLock(id)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono oferty o ID: " + id));
+
         List<Reservations> related = reservationsRepository.findByItemId_Id(id);
-        if (!related.isEmpty()) {
-            reservationsRepository.deleteAll(related);
+        long activeCount = related.stream()
+                .filter(r -> r.getStatus() == ReservationStatus.PENDING
+                        || r.getStatus() == ReservationStatus.CONFIRMED)
+                .count();
+        if (activeCount > 0) {
+            throw new IllegalStateException(
+                    "Nie można usunąć oferty, ponieważ posiada aktywne rezerwacje (" + activeCount + "). Najpierw je anuluj lub zakończ."
+            );
         }
+        if (!related.isEmpty()) {
+            throw new IllegalStateException(
+                    "Nie można usunąć oferty, ponieważ posiada historię rezerwacji (" + related.size() + ") oraz powiązaną analitykę."
+            );
+        }
+
+        analyticsRepository.deleteByItemId_Id(id);
         itemRepository.deleteById(id);
         return ResponseEntity.noContent().build();
     }
