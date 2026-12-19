@@ -29,13 +29,19 @@ public class ReservationController {
 
     @PostMapping
     public ResponseEntity<ReservationResponse> createReservation(
-            @RequestBody ReservationRequest request,
+            @Valid @RequestBody ReservationRequest request,
             HttpServletRequest httpRequest
     ) {
         if (request.getUserId() != null) {
             TokenService.TokenPayload auth = (TokenService.TokenPayload) httpRequest.getAttribute(AuthInterceptor.ATTR_AUTH_USER);
-            if (auth == null || (!auth.userId().equals(request.getUserId()) && auth.role() != Role.ADMIN)) {
-                throw new SecurityException("Nie można utworzyć rezerwacji w imieniu innego użytkownika.");
+            if (auth == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(ReservationResponse.builder()
+                                .message("Sesja wygasła, zaloguj się ponownie")
+                                .build());
+            }
+            if (!auth.userId().equals(request.getUserId()) && auth.role() != Role.ADMIN) {
+                throw new SecurityException("Nie można utworzyć rezerwacji w imieniu innego użytkownika");
             }
         }
         ReservationResponse response = reservationService.createReservation(request);

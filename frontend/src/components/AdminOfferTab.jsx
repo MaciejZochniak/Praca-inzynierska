@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { ChevronDown, ChevronUp, Plus, ExternalLink, Edit3, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { API_BASE, THEME, isServiceItem, cleanItemName, resolveImgUrl, authHeaders, parseJsonSafe } from '../api'
+import { validateImageUrl, mapServerErrors, fieldInputClass } from '../validation'
 
 export default function AdminOfferTab() {
   const navigate = useNavigate()
@@ -18,6 +19,16 @@ export default function AdminOfferTab() {
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [error, setError] = useState(null)
+  const [fieldErrors, setFieldErrors] = useState({})
+
+  const clearFieldError = (name) => {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+  }
 
   const loadCatalog = async () => {
     setLoading(true)
@@ -51,6 +62,7 @@ export default function AdminOfferTab() {
   const openAdd = (itemType) => {
     const cats = getCategoriesForType(itemType)
     setError(null)
+    setFieldErrors({})
     setFormData({
       id: null,
       categoryId: cats[0]?.id || 'NEW',
@@ -68,6 +80,7 @@ export default function AdminOfferTab() {
   const openEdit = (item) => {
     const srv = isServiceItem(item)
     setError(null)
+    setFieldErrors({})
     setFormData({
       id: item.id,
       categoryId: item.category?.id || (srv ? 10 : 1),
@@ -85,11 +98,57 @@ export default function AdminOfferTab() {
   const handleSave = async (e) => {
     e.preventDefault()
     if (!formMode) return
-    setSaving(true)
     setError(null)
 
     const isEdit = formMode.mode === 'EDIT' && formData.id
     const isNewCat = String(formData.categoryId) === 'NEW'
+    const errs = {}
+
+    const nameTrim = (formData.name || '').trim()
+    if (!nameTrim) errs.name = 'Wpisz nazwę'
+    else if (nameTrim.length < 2) errs.name = 'Nazwa jest za krótka'
+    else if (nameTrim.length > 140) errs.name = 'Nazwa jest za długa'
+
+    if (formMode.itemType === 'EQUIPMENT') {
+      const brandTrim = (formData.brand || '').trim()
+      if (!brandTrim) errs.brand = 'Wpisz markę'
+      else if (brandTrim.length > 100) errs.brand = 'Nazwa marki jest za długa'
+    }
+
+    if (isNewCat) {
+      const catTrim = (formData.newCategoryName || '').trim()
+      if (!catTrim) errs.newCategoryName = 'Wpisz kategorię'
+      else if (catTrim.length > 100) errs.newCategoryName = 'Nazwa kategorii jest za długa'
+    }
+
+    const priceNum = Number(formData.price)
+    if (formData.price === '' || Number.isNaN(priceNum) || priceNum <= 0) {
+      errs.price = 'Cena musi być większa od 0'
+    } else if (priceNum > 99999999.99) {
+      errs.price = 'Cena jest za wysoka'
+    }
+
+    if (formMode.itemType === 'EQUIPMENT') {
+      const qtyNum = Number(formData.quantity)
+      if (!Number.isInteger(qtyNum) || qtyNum < 1) {
+        errs.quantity = 'Min 1 szt'
+      }
+    }
+
+    const descTrim = (formData.description || '').trim()
+    if (!descTrim) errs.description = 'Wpisz opis'
+    else if (descTrim.length > 3000) errs.description = 'Opis jest za długi'
+
+    const imgErr = validateImageUrl(formData.imageUrl)
+    if (imgErr) errs.imageUrl = imgErr
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs)
+      setError('Popraw zaznaczone pola')
+      return
+    }
+    setFieldErrors({})
+    setSaving(true)
 
     try {
       const res = await fetch(isEdit ? `${API_BASE}/api/items/${formData.id}` : `${API_BASE}/api/items`, {
@@ -98,24 +157,26 @@ export default function AdminOfferTab() {
         body: JSON.stringify({
           itemType: formMode.itemType,
           categoryId: isNewCat ? null : Number(formData.categoryId),
-          newCategoryName: isNewCat ? formData.newCategoryName : null,
-          name: formData.name,
-          brand: formMode.itemType === 'EQUIPMENT' ? formData.brand : null,
-          description: formData.description,
-          price: Number(formData.price),
+          newCategoryName: isNewCat ? formData.newCategoryName.trim() : null,
+          name: nameTrim,
+          brand: formMode.itemType === 'EQUIPMENT' ? formData.brand.trim() : null,
+          description: descTrim,
+          price: priceNum,
           quantity: Number(formData.quantity) || 1,
-          imageUrl: formData.imageUrl
+          imageUrl: (formData.imageUrl || '').trim()
         })
       })
       if (!res.ok) {
         const data = await parseJsonSafe(res)
-        setError(data.message || 'Nie udało się zapisać oferty.')
+        const srvErrors = mapServerErrors(data)
+        if (Object.keys(srvErrors).length > 0) setFieldErrors(srvErrors)
+        setError(data.message || `Błąd zapisu (${res.status})`)
         return
       }
       setFormMode(null)
       loadCatalog()
     } catch {
-      setError('Błąd połączenia z serwerem.')
+      setError('Błąd połączenia z serwerem')
     } finally {
       setSaving(false)
     }
@@ -131,13 +192,13 @@ export default function AdminOfferTab() {
       })
       if (!res.ok) {
         const data = await parseJsonSafe(res)
-        setError(data.message || 'Nie udało się usunąć oferty.')
+        setError(data.message || 'Nie udało się usunąć oferty')
         return
       }
       setConfirmDelete(null)
       loadCatalog()
     } catch {
-      setError('Błąd połączenia z serwerem.')
+      setError('Błąd połączenia z serwerem')
     }
   }
 
@@ -257,22 +318,24 @@ export default function AdminOfferTab() {
               <button type="button" className="btn btn-sm" onClick={() => setFormMode(null)}>Zamknij</button>
             </div>
 
-            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <form noValidate onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               {error && <div className="alert alert-error">{error}</div>}
               <div className="grid-2">
                 <div>
                   <label className="field-label">Nazwa {formMode.itemType === 'SERVICE' ? 'usługi' : 'sprzętu'}</label>
-                  <input className="input" required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
+                  <input className={fieldInputClass('input', fieldErrors.name)} value={formData.name} onChange={(e) => { setFormData({ ...formData, name: e.target.value }); clearFieldError('name') }} />
+                  {fieldErrors.name && <span className="field-error">{fieldErrors.name}</span>}
                 </div>
                 {formMode.itemType === 'EQUIPMENT' && (
                   <div>
                     <label className="field-label">Marka / Producent</label>
-                    <input className="input" required value={formData.brand} onChange={(e) => setFormData({ ...formData, brand: e.target.value })} />
+                    <input className={fieldInputClass('input', fieldErrors.brand)} value={formData.brand} onChange={(e) => { setFormData({ ...formData, brand: e.target.value }); clearFieldError('brand') }} />
+                    {fieldErrors.brand && <span className="field-error">{fieldErrors.brand}</span>}
                   </div>
                 )}
                 <div>
                   <label className="field-label">Kategoria</label>
-                  <select className="select" value={formData.categoryId} onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}>
+                  <select className="select" value={formData.categoryId} onChange={(e) => { setFormData({ ...formData, categoryId: e.target.value }); clearFieldError('newCategoryName') }}>
                     {getCategoriesForType(formMode.itemType).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     <option value="NEW">+ Dodaj nową kategorię...</option>
                   </select>
@@ -280,29 +343,34 @@ export default function AdminOfferTab() {
                 {String(formData.categoryId) === 'NEW' && (
                   <div>
                     <label className="field-label">Nazwa nowej kategorii</label>
-                    <input className="input" required value={formData.newCategoryName} onChange={(e) => setFormData({ ...formData, newCategoryName: e.target.value })} />
+                    <input className={fieldInputClass('input', fieldErrors.newCategoryName)} value={formData.newCategoryName} onChange={(e) => { setFormData({ ...formData, newCategoryName: e.target.value }); clearFieldError('newCategoryName') }} />
+                    {fieldErrors.newCategoryName && <span className="field-error">{fieldErrors.newCategoryName}</span>}
                   </div>
                 )}
                 <div>
                   <label className="field-label">{formMode.itemType === 'SERVICE' ? 'Cena bazowa (zł)' : 'Cena za dobę (zł)'}</label>
-                  <input className="input" type="number" min="1" step="0.01" required value={formData.price} onChange={(e) => setFormData({ ...formData, price: e.target.value })} />
+                  <input className={fieldInputClass('input', fieldErrors.price)} type="number" min="0.01" step="0.01" value={formData.price} onChange={(e) => { setFormData({ ...formData, price: e.target.value }); clearFieldError('price') }} />
+                  {fieldErrors.price && <span className="field-error">{fieldErrors.price}</span>}
                 </div>
                 {formMode.itemType === 'EQUIPMENT' && (
                   <div>
                     <label className="field-label">Liczba sztuk</label>
-                    <input className="input" type="number" min="1" required value={formData.quantity} onChange={(e) => setFormData({ ...formData, quantity: e.target.value })} />
+                    <input className={fieldInputClass('input', fieldErrors.quantity)} type="number" min="1" value={formData.quantity} onChange={(e) => { setFormData({ ...formData, quantity: e.target.value }); clearFieldError('quantity') }} />
+                    {fieldErrors.quantity && <span className="field-error">{fieldErrors.quantity}</span>}
                   </div>
                 )}
               </div>
 
               <div>
                 <label className="field-label">Opis oferty</label>
-                <textarea className="textarea" rows={3} required value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} />
+                <textarea className={fieldInputClass('textarea', fieldErrors.description)} rows={3} value={formData.description} onChange={(e) => { setFormData({ ...formData, description: e.target.value }); clearFieldError('description') }} />
+                {fieldErrors.description && <span className="field-error">{fieldErrors.description}</span>}
               </div>
 
               <div>
                 <label className="field-label">Ścieżka lub adres URL zdjęcia</label>
-                <input className="input" placeholder="/images/kosiarka.jpg" value={formData.imageUrl} onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })} />
+                <input className={fieldInputClass('input', fieldErrors.imageUrl)} placeholder="/images/kosiarka.jpg" value={formData.imageUrl} onChange={(e) => { setFormData({ ...formData, imageUrl: e.target.value }); clearFieldError('imageUrl') }} />
+                {fieldErrors.imageUrl && <span className="field-error">{fieldErrors.imageUrl}</span>}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>

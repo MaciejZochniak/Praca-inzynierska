@@ -10,10 +10,12 @@ import pl.zochniak.ogrodbackend.dto.request.ItemRequest;
 import pl.zochniak.ogrodbackend.entity.Category;
 import pl.zochniak.ogrodbackend.entity.Item;
 import pl.zochniak.ogrodbackend.entity.Reservations;
+import pl.zochniak.ogrodbackend.exception.FieldValidationException;
 import pl.zochniak.ogrodbackend.repository.AnalyticsRepository;
 import pl.zochniak.ogrodbackend.repository.CategoryRepository;
 import pl.zochniak.ogrodbackend.repository.ItemRepository;
 import pl.zochniak.ogrodbackend.repository.ReservationsRepository;
+import pl.zochniak.ogrodbackend.validation.ValidationUtils;
 
 import java.util.List;
 
@@ -70,6 +72,9 @@ public class ItemController {
     @PostMapping
     @Transactional
     public ResponseEntity<Item> createItem(@Valid @RequestBody ItemRequest request) {
+        if (!ValidationUtils.isValidImageUrl(request.getImageUrl())) {
+            throw new FieldValidationException("imageUrl", "Nieprawidłowy adres zdjęcia");
+        }
         boolean isService = "SERVICE".equalsIgnoreCase(request.getItemType());
         Category category = resolveOrCreateCategory(request.getCategoryId(), request.getNewCategoryName(), isService);
 
@@ -108,6 +113,9 @@ public class ItemController {
     @PutMapping("/{id}")
     @Transactional
     public ResponseEntity<Item> updateItem(@PathVariable Long id, @Valid @RequestBody ItemRequest request) {
+        if (!ValidationUtils.isValidImageUrl(request.getImageUrl())) {
+            throw new FieldValidationException("imageUrl", "Nieprawidłowy adres zdjęcia");
+        }
         Item item = itemRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono oferty o ID: " + id));
 

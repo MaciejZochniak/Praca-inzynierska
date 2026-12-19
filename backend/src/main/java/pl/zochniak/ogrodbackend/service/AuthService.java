@@ -10,7 +10,12 @@ import pl.zochniak.ogrodbackend.dto.request.RegisterRequest;
 import pl.zochniak.ogrodbackend.dto.response.AuthResponse;
 import pl.zochniak.ogrodbackend.entity.User;
 import pl.zochniak.ogrodbackend.entity.enums.Role;
+import pl.zochniak.ogrodbackend.exception.FieldValidationException;
 import pl.zochniak.ogrodbackend.repository.UserRepository;
+import pl.zochniak.ogrodbackend.validation.ValidationUtils;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -22,19 +27,20 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (request.getEmail() == null || request.getEmail().isBlank()
-                || request.getPassword() == null || request.getPassword().isBlank()) {
-            throw new IllegalArgumentException("Adres email oraz hasło są wymagane.");
-        }
-        if (request.getFirstName() == null || request.getFirstName().isBlank()
-                || request.getLastName() == null || request.getLastName().isBlank()
-                || request.getPhoneNumber() == null || request.getPhoneNumber().isBlank()) {
-            throw new IllegalArgumentException("Imię, nazwisko oraz numer telefonu są wymagane.");
+        Map<String, String> errors = new LinkedHashMap<>();
+        ValidationUtils.validateEmail(request.getEmail(), ValidationUtils.MAX_EMAIL_USER_LENGTH, true, "email", errors);
+        ValidationUtils.validatePassword(request.getPassword(), true, "password", errors);
+        ValidationUtils.validatePersonName(request.getFirstName(), "Imię", ValidationUtils.MAX_NAME_LENGTH, true, "firstName", errors);
+        ValidationUtils.validatePersonName(request.getLastName(), "Nazwisko", ValidationUtils.MAX_NAME_LENGTH, true, "lastName", errors);
+        ValidationUtils.validatePhone(request.getPhoneNumber(), true, "phoneNumber", errors);
+
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
         }
 
         String normalizedEmail = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new IllegalArgumentException("Użytkownik o podanym adresie email już istnieje.");
+            throw new FieldValidationException("email", "Ten e-mail jest już zajęty");
         }
 
         User user = User.builder()
@@ -51,16 +57,20 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
-        if (request.getEmail() == null || request.getEmail().isBlank()
-                || request.getPassword() == null || request.getPassword().isBlank()) {
-            throw new IllegalArgumentException("Email i hasło są wymagane.");
+        Map<String, String> errors = new LinkedHashMap<>();
+        ValidationUtils.validateEmail(request.getEmail(), ValidationUtils.MAX_EMAIL_USER_LENGTH, true, "email", errors);
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            errors.put("password", "Wpisz hasło");
+        }
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
         }
 
         User user = userRepository.findByEmail(request.getEmail().trim().toLowerCase())
-                .orElseThrow(() -> new IllegalArgumentException("Nieprawidłowy adres email lub hasło."));
+                .orElseThrow(() -> new IllegalArgumentException("Nieprawidłowy e-mail lub hasło"));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new IllegalArgumentException("Nieprawidłowy adres email lub hasło.");
+            throw new IllegalArgumentException("Nieprawidłowy e-mail lub hasło");
         }
 
         return buildAuthResponse(user, "Logowanie udane.");
@@ -71,6 +81,31 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono użytkownika"));
 
+        Map<String, String> errors = new LinkedHashMap<>();
+        if (request.getFirstName() != null && !request.getFirstName().isBlank()) {
+            ValidationUtils.validatePersonName(request.getFirstName(), "Imię", ValidationUtils.MAX_NAME_LENGTH, false, "firstName", errors);
+        }
+        if (request.getLastName() != null && !request.getLastName().isBlank()) {
+            ValidationUtils.validatePersonName(request.getLastName(), "Nazwisko", ValidationUtils.MAX_NAME_LENGTH, false, "lastName", errors);
+        }
+        if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
+            ValidationUtils.validatePhone(request.getPhoneNumber(), false, "phoneNumber", errors);
+        }
+
+        boolean changingPassword = request.getPassword() != null && !request.getPassword().isBlank();
+        if (changingPassword) {
+            if (request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
+                errors.put("currentPassword", "Wpisz obecne hasło");
+            } else if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+                errors.put("currentPassword", "Nieprawidłowe obecne hasło");
+            }
+            ValidationUtils.validatePassword(request.getPassword(), true, "password", errors);
+        }
+
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
+
         if (request.getFirstName() != null && !request.getFirstName().isBlank()) {
             user.setFirstName(request.getFirstName().trim());
         }
@@ -80,14 +115,7 @@ public class AuthService {
         if (request.getPhoneNumber() != null && !request.getPhoneNumber().isBlank()) {
             user.setPhoneNumber(request.getPhoneNumber().trim());
         }
-
-        if (request.getPassword() != null && !request.getPassword().isBlank()) {
-            if (request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
-                throw new IllegalArgumentException("Wymagane jest podanie obecnego hasła.");
-            }
-            if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
-                throw new IllegalArgumentException("Podane obecne hasło jest nieprawidłowe.");
-            }
+        if (changingPassword) {
             user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         }
 

@@ -3,6 +3,14 @@ import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, ChevronLeft, ChevronRight, ShoppingBag, CreditCard, PhoneCall } from 'lucide-react'
 import logoImg from './assets/GardenBookingLogo.png'
 import { API_BASE, THEME, isServiceItem, cleanItemName, resolveImgUrl, authHeaders, parseJsonSafe } from './api'
+import {
+  validatePersonName,
+  validateEmail,
+  validatePhone,
+  validateAddress,
+  mapServerErrors,
+  fieldInputClass
+} from './validation'
 
 const MONTH_NAMES = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień']
 const DAY_NAMES = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Ndz']
@@ -47,7 +55,17 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
   const [city, setCity] = useState('')
   const [postalCode, setPostalCode] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('BLIK')
+  const [fieldErrors, setFieldErrors] = useState({})
   const [submitStatus, setSubmitStatus] = useState({ loading: false, error: null, success: null })
+
+  const clearFieldError = (name) => {
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+  }
 
   const loadItem = async () => {
     setLoading(true)
@@ -72,6 +90,7 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
     setShowActionSection(false)
     setShowCheckoutForm(false)
     setCartNotice(null)
+    setFieldErrors({})
     setSubmitStatus({ loading: false, error: null, success: null })
     setError(null)
     loadItem()
@@ -159,30 +178,57 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
         body: JSON.stringify(payload)
       })
       const data = await parseJsonSafe(res)
-      if (!res.ok) throw new Error(data.message || 'Nie udało się utworzyć zgłoszenia.')
+      if (!res.ok) {
+        const srvErrors = mapServerErrors(data)
+        if (Object.keys(srvErrors).length > 0) setFieldErrors(srvErrors)
+        throw new Error(data.message || `Błąd serwera (${res.status})`)
+      }
+      setFieldErrors({})
       setSubmitStatus({ loading: false, error: null, success: successMsg(data) })
       if (refreshAfter) loadItem()
     } catch (err) {
-      setSubmitStatus({ loading: false, error: err.message, success: null })
+      setSubmitStatus({ loading: false, error: err.message || 'Błąd połączenia z serwerem', success: null })
     }
   }
 
   const handleEquipmentSubmit = (e) => {
     e.preventDefault()
-    if (!startDate || rangeConflict) return
+    const errs = {}
+    if (!startDate) errs.startDate = 'Wybierz termin'
+    else if (rangeConflict) errs.startDate = 'Wybrany termin jest zajęty'
+
+    const fnErr = validatePersonName(firstName, 'Imię')
+    if (fnErr) errs.firstName = fnErr
+    const lnErr = validatePersonName(lastName, 'Nazwisko')
+    if (lnErr) errs.lastName = lnErr
+    const phErr = validatePhone(guestPhone)
+    if (phErr) errs.guestPhone = phErr
+    const emErr = validateEmail(guestEmail)
+    if (emErr) errs.guestEmail = emErr
+    if (deliveryType === 'DELIVERY') {
+      Object.assign(errs, validateAddress({ street, city, postalCode }))
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs)
+      setSubmitStatus({ loading: false, error: 'Popraw zaznaczone pola', success: null })
+      return
+    }
+    setFieldErrors({})
+
     submitReservation(
       {
         userId: currentUser?.userId || currentUser?.id || null,
         itemId: Number(id),
         startDate: `${startDate}T08:00:00`,
         endDate: `${endDate || startDate}T18:00:00`,
-        guestName: `${firstName} ${lastName}`.trim(),
-        guestEmail,
-        guestPhone,
+        guestName: `${firstName.trim()} ${lastName.trim()}`.trim(),
+        guestEmail: guestEmail.trim(),
+        guestPhone: guestPhone.trim(),
         deliveryType,
-        street: deliveryType === 'DELIVERY' ? street : '',
-        city: deliveryType === 'DELIVERY' ? city : '',
-        postalCode: deliveryType === 'DELIVERY' ? postalCode : '',
+        street: deliveryType === 'DELIVERY' ? street.trim() : '',
+        city: deliveryType === 'DELIVERY' ? city.trim() : '',
+        postalCode: deliveryType === 'DELIVERY' ? postalCode.trim() : '',
         paymentType: paymentMethod
       },
       (data) => `Rezerwacja nr #${data.reservationId || data.id} została przyjęta. Kwota: ${Number(data.totalPrice).toFixed(2)} zł.`,
@@ -192,26 +238,60 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
 
   const handleConsultationSubmit = (e) => {
     e.preventDefault()
-    if (!consultDate) return
+    const errs = {}
+    const fnErr = validatePersonName(firstName, 'Imię')
+    if (fnErr) errs.firstName = fnErr
+    const lnErr = validatePersonName(lastName, 'Nazwisko')
+    if (lnErr) errs.lastName = lnErr
+    const phErr = validatePhone(guestPhone)
+    if (phErr) errs.guestPhone = phErr
+    const emErr = validateEmail(guestEmail)
+    if (emErr) errs.guestEmail = emErr
+
+    const areaNum = Number(gardenArea)
+    if (!gardenArea || Number.isNaN(areaNum) || areaNum < 20) {
+      errs.gardenArea = 'Minimum 20 m²'
+    } else if (areaNum > 1000000) {
+      errs.gardenArea = 'Za duża powierzchnia'
+    }
+
+    if (!consultDate) {
+      errs.consultDate = 'Wybierz datę'
+    } else if (consultDate < todayStr) {
+      errs.consultDate = 'Nieprawidłowa data'
+    }
+
+    Object.assign(errs, validateAddress({ street, city, postalCode }))
+    if (serviceNotes.length > 1500) {
+      errs.serviceNotes = 'Uwagi są za długie'
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs)
+      setSubmitStatus({ loading: false, error: 'Popraw zaznaczone pola', success: null })
+      return
+    }
+    setFieldErrors({})
+
     const [hh] = consultTime.split(':').map(Number)
     const endH = String(hh).padStart(2, '0')
-    const notes = `KONSULTACJA TELEFONICZNA | Godzina: ${consultTime} | Powierzchnia ogrodu: ${gardenArea} m²${serviceNotes ? ` | Uwagi: ${serviceNotes}` : ''}`
+    const notes = `KONSULTACJA TELEFONICZNA | Godzina: ${consultTime} | Powierzchnia ogrodu: ${gardenArea} m²${serviceNotes.trim() ? ` | Uwagi: ${serviceNotes.trim()}` : ''}`
     submitReservation(
       {
         userId: currentUser?.userId || currentUser?.id || null,
         itemId: Number(id),
         startDate: `${consultDate}T${consultTime}:00`,
         endDate: `${consultDate}T${endH}:30:00`,
-        guestName: `${firstName} ${lastName}`.trim(),
-        guestEmail,
-        guestPhone,
+        guestName: `${firstName.trim()} ${lastName.trim()}`.trim(),
+        guestEmail: guestEmail.trim(),
+        guestPhone: guestPhone.trim(),
         deliveryType: 'DELIVERY',
-        street,
-        city,
-        postalCode,
+        street: street.trim(),
+        city: city.trim(),
+        postalCode: postalCode.trim(),
         customerNotes: notes
       },
-      () => `Konsultacja umówiona na ${consultDate} o godz. ${consultTime}. Oddzwonimy pod nr ${guestPhone}.`
+      () => `Konsultacja umówiona na ${consultDate} o godz. ${consultTime}. Oddzwonimy pod nr ${guestPhone.trim()}.`
     )
   }
 
@@ -279,16 +359,40 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
             <p style={{ fontSize: '0.84rem', color: THEME.textMuted, margin: '0 0 1.25rem 0' }}>
               Podaj dane kontaktowe, adres ogrodu oraz preferowany termin rozmowy telefonicznej.
             </p>
-            <form onSubmit={handleConsultationSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form noValidate onSubmit={handleConsultationSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div className="grid-auto">
-                <div><label className="field-label">Imię</label><input className="input" required value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
-                <div><label className="field-label">Nazwisko</label><input className="input" required value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
-                <div><label className="field-label">Telefon</label><input className="input" type="tel" required value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} /></div>
-                <div><label className="field-label">E-mail</label><input className="input" type="email" required value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} /></div>
+                <div>
+                  <label className="field-label">Imię</label>
+                  <input className={fieldInputClass('input', fieldErrors.firstName || fieldErrors.guestName)} value={firstName} onChange={(e) => { setFirstName(e.target.value); clearFieldError('firstName'); clearFieldError('guestName') }} />
+                  {(fieldErrors.firstName || fieldErrors.guestName) && <span className="field-error">{fieldErrors.firstName || fieldErrors.guestName}</span>}
+                </div>
+                <div>
+                  <label className="field-label">Nazwisko</label>
+                  <input className={fieldInputClass('input', fieldErrors.lastName)} value={lastName} onChange={(e) => { setLastName(e.target.value); clearFieldError('lastName') }} />
+                  {fieldErrors.lastName && <span className="field-error">{fieldErrors.lastName}</span>}
+                </div>
+                <div>
+                  <label className="field-label">Telefon</label>
+                  <input className={fieldInputClass('input', fieldErrors.guestPhone)} type="tel" placeholder="np. 600700800" value={guestPhone} onChange={(e) => { setGuestPhone(e.target.value); clearFieldError('guestPhone') }} />
+                  {fieldErrors.guestPhone && <span className="field-error">{fieldErrors.guestPhone}</span>}
+                </div>
+                <div>
+                  <label className="field-label">E-mail</label>
+                  <input className={fieldInputClass('input', fieldErrors.guestEmail)} type="email" placeholder="jan@example.com" value={guestEmail} onChange={(e) => { setGuestEmail(e.target.value); clearFieldError('guestEmail') }} />
+                  {fieldErrors.guestEmail && <span className="field-error">{fieldErrors.guestEmail}</span>}
+                </div>
               </div>
               <div className="grid-auto">
-                <div><label className="field-label">Powierzchnia ogrodu (m²)</label><input className="input" type="number" min="20" required value={gardenArea} onChange={(e) => setGardenArea(e.target.value)} /></div>
-                <div><label className="field-label">Preferowana data</label><input className="input" type="date" min={todayStr} required value={consultDate} onChange={(e) => setConsultDate(e.target.value)} /></div>
+                <div>
+                  <label className="field-label">Powierzchnia ogrodu (m²)</label>
+                  <input className={fieldInputClass('input', fieldErrors.gardenArea)} type="number" min="20" value={gardenArea} onChange={(e) => { setGardenArea(e.target.value); clearFieldError('gardenArea') }} />
+                  {fieldErrors.gardenArea && <span className="field-error">{fieldErrors.gardenArea}</span>}
+                </div>
+                <div>
+                  <label className="field-label">Preferowana data</label>
+                  <input className={fieldInputClass('input', fieldErrors.consultDate || fieldErrors.startDate)} type="date" min={todayStr} value={consultDate} onChange={(e) => { setConsultDate(e.target.value); clearFieldError('consultDate'); clearFieldError('startDate') }} />
+                  {(fieldErrors.consultDate || fieldErrors.startDate) && <span className="field-error">{fieldErrors.consultDate || fieldErrors.startDate}</span>}
+                </div>
                 <div>
                   <label className="field-label">Preferowana godzina</label>
                   <select className="select" value={consultTime} onChange={(e) => setConsultTime(e.target.value)}>
@@ -299,13 +403,23 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
                 </div>
               </div>
               <div className="grid-auto">
-                <input className="input" required placeholder="Ulica i numer" value={street} onChange={(e) => setStreet(e.target.value)} />
-                <input className="input" required placeholder="Miejscowość" value={city} onChange={(e) => setCity(e.target.value)} />
-                <input className="input" required placeholder="Kod pocztowy (00-000)" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
+                <div>
+                  <input className={fieldInputClass('input', fieldErrors.street)} placeholder="Ulica i numer" value={street} onChange={(e) => { setStreet(e.target.value); clearFieldError('street') }} />
+                  {fieldErrors.street && <span className="field-error">{fieldErrors.street}</span>}
+                </div>
+                <div>
+                  <input className={fieldInputClass('input', fieldErrors.city)} placeholder="Miejscowość" value={city} onChange={(e) => { setCity(e.target.value); clearFieldError('city') }} />
+                  {fieldErrors.city && <span className="field-error">{fieldErrors.city}</span>}
+                </div>
+                <div>
+                  <input className={fieldInputClass('input', fieldErrors.postalCode)} placeholder="Kod pocztowy (00-000)" value={postalCode} onChange={(e) => { setPostalCode(e.target.value); clearFieldError('postalCode') }} />
+                  {fieldErrors.postalCode && <span className="field-error">{fieldErrors.postalCode}</span>}
+                </div>
               </div>
               <div>
                 <label className="field-label">Dodatkowe uwagi (opcjonalnie)</label>
-                <input className="input" placeholder="np. ukształtowanie terenu..." value={serviceNotes} onChange={(e) => setServiceNotes(e.target.value)} />
+                <input className={fieldInputClass('input', fieldErrors.serviceNotes || fieldErrors.customerNotes)} placeholder="np. ukształtowanie terenu..." value={serviceNotes} onChange={(e) => { setServiceNotes(e.target.value); clearFieldError('serviceNotes'); clearFieldError('customerNotes') }} />
+                {(fieldErrors.serviceNotes || fieldErrors.customerNotes) && <span className="field-error">{fieldErrors.serviceNotes || fieldErrors.customerNotes}</span>}
               </div>
               {submitStatus.error && <div className="alert alert-error">{submitStatus.error}</div>}
               {submitStatus.success && <div className="alert alert-success">{submitStatus.success}</div>}
@@ -414,17 +528,33 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
             <p style={{ fontSize: '0.82rem', color: THEME.textMuted, margin: '0 0 1.25rem 0' }}>
               Termin: <strong>{startDate}</strong> — <strong>{endDate || startDate}</strong>
             </p>
-            <form onSubmit={handleEquipmentSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <form noValidate onSubmit={handleEquipmentSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div className="grid-auto">
-                <div><label className="field-label">Imię</label><input className="input" required value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
-                <div><label className="field-label">Nazwisko</label><input className="input" required value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
-                <div><label className="field-label">Telefon</label><input className="input" type="tel" required value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} /></div>
-                <div><label className="field-label">E-mail</label><input className="input" type="email" required value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} /></div>
+                <div>
+                  <label className="field-label">Imię</label>
+                  <input className={fieldInputClass('input', fieldErrors.firstName || fieldErrors.guestName)} value={firstName} onChange={(e) => { setFirstName(e.target.value); clearFieldError('firstName'); clearFieldError('guestName') }} />
+                  {(fieldErrors.firstName || fieldErrors.guestName) && <span className="field-error">{fieldErrors.firstName || fieldErrors.guestName}</span>}
+                </div>
+                <div>
+                  <label className="field-label">Nazwisko</label>
+                  <input className={fieldInputClass('input', fieldErrors.lastName)} value={lastName} onChange={(e) => { setLastName(e.target.value); clearFieldError('lastName') }} />
+                  {fieldErrors.lastName && <span className="field-error">{fieldErrors.lastName}</span>}
+                </div>
+                <div>
+                  <label className="field-label">Telefon</label>
+                  <input className={fieldInputClass('input', fieldErrors.guestPhone)} type="tel" placeholder="np. 600700800" value={guestPhone} onChange={(e) => { setGuestPhone(e.target.value); clearFieldError('guestPhone') }} />
+                  {fieldErrors.guestPhone && <span className="field-error">{fieldErrors.guestPhone}</span>}
+                </div>
+                <div>
+                  <label className="field-label">E-mail</label>
+                  <input className={fieldInputClass('input', fieldErrors.guestEmail)} type="email" placeholder="jan@example.com" value={guestEmail} onChange={(e) => { setGuestEmail(e.target.value); clearFieldError('guestEmail') }} />
+                  {fieldErrors.guestEmail && <span className="field-error">{fieldErrors.guestEmail}</span>}
+                </div>
               </div>
               <div className="grid-2">
                 <div>
                   <label className="field-label">Odbiór / dostawa</label>
-                  <select className="select" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)}>
+                  <select className="select" value={deliveryType} onChange={(e) => { setDeliveryType(e.target.value); clearFieldError('street'); clearFieldError('city'); clearFieldError('postalCode') }}>
                     <option value="PICKUP">Odbiór osobisty (0 zł)</option>
                     <option value="DELIVERY">Dostawa pod wskazany adres (+50 zł)</option>
                   </select>
@@ -440,9 +570,18 @@ export default function ItemPage({ currentUser, onAddToCart, cartCount = 0 }) {
               </div>
               {deliveryType === 'DELIVERY' && (
                 <div className="box grid-auto">
-                  <input className="input" required placeholder="Ulica i nr domu" value={street} onChange={(e) => setStreet(e.target.value)} />
-                  <input className="input" required placeholder="Miejscowość" value={city} onChange={(e) => setCity(e.target.value)} />
-                  <input className="input" required placeholder="Kod pocztowy (00-000)" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} />
+                  <div>
+                    <input className={fieldInputClass('input', fieldErrors.street)} placeholder="Ulica i nr domu" value={street} onChange={(e) => { setStreet(e.target.value); clearFieldError('street') }} />
+                    {fieldErrors.street && <span className="field-error">{fieldErrors.street}</span>}
+                  </div>
+                  <div>
+                    <input className={fieldInputClass('input', fieldErrors.city)} placeholder="Miejscowość" value={city} onChange={(e) => { setCity(e.target.value); clearFieldError('city') }} />
+                    {fieldErrors.city && <span className="field-error">{fieldErrors.city}</span>}
+                  </div>
+                  <div>
+                    <input className={fieldInputClass('input', fieldErrors.postalCode)} placeholder="Kod pocztowy (00-000)" value={postalCode} onChange={(e) => { setPostalCode(e.target.value); clearFieldError('postalCode') }} />
+                    {fieldErrors.postalCode && <span className="field-error">{fieldErrors.postalCode}</span>}
+                  </div>
                 </div>
               )}
               {priceSummary && (

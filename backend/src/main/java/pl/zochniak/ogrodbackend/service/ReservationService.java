@@ -10,14 +10,18 @@ import pl.zochniak.ogrodbackend.entity.enums.DeliveryType;
 import pl.zochniak.ogrodbackend.entity.enums.PaymentStatus;
 import pl.zochniak.ogrodbackend.entity.enums.ReservationStatus;
 import pl.zochniak.ogrodbackend.entity.enums.Role;
+import pl.zochniak.ogrodbackend.exception.FieldValidationException;
 import pl.zochniak.ogrodbackend.repository.*;
+import pl.zochniak.ogrodbackend.validation.ValidationUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -221,11 +225,7 @@ public class ReservationService {
     @Transactional
     public ReservationResponse createReservation(ReservationRequest request) {
         if (request.getItemId() == null) {
-            throw new IllegalArgumentException("Wymagane jest wskazanie pozycji oferty.");
-        }
-        if (request.getStartDate() == null || request.getEndDate() == null
-                || !request.getEndDate().isAfter(request.getStartDate())) {
-            throw new IllegalArgumentException("Data zakończenia musi być późniejsza niż data rozpoczęcia.");
+            throw new FieldValidationException("itemId", "Wybierz pozycję oferty");
         }
 
         Item item = itemRepository.findByIdWithLock(request.getItemId())
@@ -236,25 +236,31 @@ public class ReservationService {
         }
 
         boolean service = item.isServiceItem();
+        DeliveryType effectiveDeliveryType = request.getDeliveryType() != null
+                ? request.getDeliveryType()
+                : (service ? DeliveryType.DELIVERY : DeliveryType.PICKUP);
+
+        User user = resolveUserIfPresent(request.getUserId());
+        validateReservationRequest(request, user, effectiveDeliveryType);
+
         if (!service) {
             checkEquipmentStock(item, request.getStartDate(), request.getEndDate());
         }
 
         User assignedEmployee = assignEmployee(service, request.getStartDate(), request.getEndDate());
-        BigDecimal deliveryCost = (!service && request.getDeliveryType() == DeliveryType.DELIVERY)
+        BigDecimal deliveryCost = (!service && effectiveDeliveryType == DeliveryType.DELIVERY)
                 ? DELIVERY_FEE
                 : BigDecimal.ZERO;
         BigDecimal totalCost = calculateTotalCost(item, request.getStartDate(), request.getEndDate(), deliveryCost);
 
-        User user = resolveCustomer(request);
-        String notes = formatNotes(service, request.getCustomerNotes());
+        String notes = formatNotes(service, ValidationUtils.trimOrNull(request.getCustomerNotes()));
 
         Reservations reservation = Reservations.builder()
                 .user(user)
                 .assignedEmployee(assignedEmployee)
-                .guestName(request.getGuestName())
-                .guestEmail(request.getGuestEmail())
-                .guestPhone(request.getGuestPhone())
+                .guestName(ValidationUtils.trimOrNull(request.getGuestName()))
+                .guestEmail(ValidationUtils.trimOrNull(request.getGuestEmail()))
+                .guestPhone(ValidationUtils.trimOrNull(request.getGuestPhone()))
                 .itemId(item)
                 .startTime(request.getStartDate())
                 .endTime(request.getEndDate())
@@ -264,13 +270,78 @@ public class ReservationService {
                 .build();
 
         Reservations saved = reservationsRepository.save(reservation);
-        saveDeliveryAndPayment(saved, request, service, deliveryCost, totalCost);
+        saveDeliveryAndPayment(saved, request, effectiveDeliveryType, service, deliveryCost, totalCost);
 
         ReservationResponse response = mapToResponse(saved);
         response.setMessage(service
                 ? "Zgłoszenie konsultacji telefonicznej zostało przyjęte."
                 : "Rezerwacja została utworzona.");
         return response;
+    }
+
+    private void validateReservationRequest(ReservationRequest request, User user, DeliveryType effectiveDeliveryType) {
+        Map<String, String> errors = new LinkedHashMap<>();
+
+        if (request.getStartDate() == null) {
+            errors.put("startDate", "Wybierz datę rozpoczęcia");
+        }
+        if (request.getEndDate() == null) {
+            errors.put("endDate", "Wybierz datę zakończenia");
+        }
+        if (request.getStartDate() != null && request.getEndDate() != null) {
+            if (request.getStartDate().toLocalDate().isBefore(LocalDate.now())) {
+                errors.put("startDate", "Nieprawidłowa data rozpoczęcia");
+            }
+            if (!request.getEndDate().isAfter(request.getStartDate())) {
+                errors.put("endDate", "Nieprawidłowy zakres dat");
+            }
+        }
+
+        boolean requireGuestContact = (user == null);
+        ValidationUtils.validatePersonName(
+                request.getGuestName(),
+                "Imię i nazwisko",
+                ValidationUtils.MAX_GUEST_NAME_LENGTH,
+                requireGuestContact,
+                "guestName",
+                errors
+        );
+        ValidationUtils.validateEmail(
+                request.getGuestEmail(),
+                ValidationUtils.MAX_EMAIL_GUEST_LENGTH,
+                requireGuestContact,
+                "guestEmail",
+                errors
+        );
+        ValidationUtils.validatePhone(
+                request.getGuestPhone(),
+                requireGuestContact,
+                "guestPhone",
+                errors
+        );
+
+        if (effectiveDeliveryType == DeliveryType.DELIVERY) {
+            ValidationUtils.validateStreet(request.getStreet(), true, "street", errors);
+            ValidationUtils.validateCity(request.getCity(), true, "city", errors);
+            ValidationUtils.validatePostalCode(request.getPostalCode(), true, "postalCode", errors);
+        }
+
+        String notes = request.getCustomerNotes();
+        if (notes != null && notes.length() > 2000) {
+            errors.put("customerNotes", "Uwagi są za długie");
+        }
+
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException(errors);
+        }
+    }
+
+    private User resolveUserIfPresent(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono konta użytkownika."));
     }
 
     private void checkEquipmentStock(Item item, LocalDateTime startDate, LocalDateTime endDate) {
@@ -321,18 +392,6 @@ public class ReservationService {
         return item.getPrice().multiply(BigDecimal.valueOf(days)).add(deliveryCost);
     }
 
-    private User resolveCustomer(ReservationRequest request) {
-        User user = null;
-        if (request.getUserId() != null) {
-            user = userRepository.findById(request.getUserId())
-                    .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono konta użytkownika."));
-        }
-        if (user == null && (isBlank(request.getGuestName()) || isBlank(request.getGuestEmail()) || isBlank(request.getGuestPhone()))) {
-            throw new IllegalArgumentException("Wymagane są dane kontaktowe.");
-        }
-        return user;
-    }
-
     private String formatNotes(boolean service, String rawNotes) {
         if (!service) return rawNotes;
         if (rawNotes != null && rawNotes.startsWith("KONSULTACJA")) return rawNotes;
@@ -342,20 +401,17 @@ public class ReservationService {
     private void saveDeliveryAndPayment(
             Reservations saved,
             ReservationRequest request,
+            DeliveryType effectiveDeliveryType,
             boolean service,
             BigDecimal deliveryCost,
             BigDecimal totalCost
     ) {
-        DeliveryType effectiveDeliveryType = request.getDeliveryType() != null
-                ? request.getDeliveryType()
-                : (service ? DeliveryType.DELIVERY : DeliveryType.PICKUP);
-
         Delivery delivery = Delivery.builder()
                 .reservation(saved)
                 .deliveryType(effectiveDeliveryType)
-                .street(request.getStreet() != null ? request.getStreet() : "")
-                .city(request.getCity() != null ? request.getCity() : "")
-                .postalCode(request.getPostalCode() != null ? request.getPostalCode() : "")
+                .street(request.getStreet() != null ? request.getStreet().trim() : "")
+                .city(request.getCity() != null ? request.getCity().trim() : "")
+                .postalCode(request.getPostalCode() != null ? request.getPostalCode().trim() : "")
                 .cost(deliveryCost)
                 .build();
         saved.setDelivery(deliveryRepository.save(delivery));

@@ -195,6 +195,22 @@ html, body {
   font-family: inherit;
 }
 
+.input.input-error,
+.select.input-error,
+.textarea.input-error {
+  border-color: var(--danger);
+  background-color: #fef2f2;
+}
+
+.field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--danger);
+  line-height: 1.3;
+}
+
 .field-label {
   display: block;
   font-size: 0.76rem;

@@ -12,6 +12,7 @@ import {
   formatDateShort,
   formatDateTimeShort
 } from '../api'
+import { mapServerErrors, fieldInputClass } from '../validation'
 
 function mapReservationsToTasks(list) {
   const rows = []
@@ -73,6 +74,7 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
   // Modale
   const [activeConsultation, setActiveConsultation] = useState(null)
   const [consultForm, setConsultForm] = useState({ agreedPrice: '', estimatedDuration: '1 dzień (ok. 6 godz.)', details: '' })
+  const [consultErrors, setConsultErrors] = useState({})
   const [consultSaving, setConsultSaving] = useState(false)
   const [confirmAction, setConfirmAction] = useState(null)
 
@@ -107,8 +109,8 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
   }
 
   const fetchAdminHistory = async (fromDate, toDate) => {
-    if (!fromDate || !toDate) return setHistError('Wybierz obie daty („Data od” oraz „Data do”).')
-    if (fromDate > toDate) return setHistError('Data początkowa nie może być późniejsza niż data końcowa.')
+    if (!fromDate || !toDate) return setHistError('Wybierz obie daty')
+    if (fromDate > toDate) return setHistError('Nieprawidłowy zakres dat')
     setHistLoading(true)
     setHistError(null)
     try {
@@ -116,13 +118,16 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
         `${API_BASE}/api/reservations/admin/history?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`,
         { headers: authHeaders() }
       )
-      if (!res.ok) throw new Error()
+      if (!res.ok) {
+        const errData = await parseJsonSafe(res)
+        throw new Error(errData.message || `Błąd pobierania historii (${res.status})`)
+      }
       const data = await res.json()
       setAdminHistory(Array.isArray(data) ? data : [])
       setAppliedRange({ from: fromDate, to: toDate })
-    } catch {
+    } catch (err) {
       setAdminHistory([])
-      setHistError('Nie udało się pobrać historii zleceń dla wybranego zakresu dat.')
+      setHistError(err.message || 'Nie udało się pobrać historii zleceń dla wybranego zakresu dat.')
     } finally {
       setHistLoading(false)
     }
@@ -155,29 +160,54 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
   const handleConfirmConsultation = async (e) => {
     e.preventDefault()
     if (!activeConsultation) return
-    setConsultSaving(true)
     setActionError(null)
+
+    const errs = {}
+    const priceNum = Number(consultForm.agreedPrice)
+    if (consultForm.agreedPrice === '' || Number.isNaN(priceNum) || priceNum <= 0) {
+      errs.agreedPrice = 'Kwota musi być większa od 0'
+    } else if (priceNum > 99999999.99) {
+      errs.agreedPrice = 'Kwota jest za wysoka'
+    }
+    const durTrim = (consultForm.estimatedDuration || '').trim()
+    if (!durTrim) errs.estimatedDuration = 'Wpisz czas realizacji'
+    else if (durTrim.length > 100) errs.estimatedDuration = 'Czas realizacji jest za długi'
+    const detTrim = (consultForm.details || '').trim()
+    if (!detTrim) errs.details = 'Wpisz szczegóły'
+    else if (detTrim.length > 2000) errs.details = 'Opis jest za długi'
+
+    if (Object.keys(errs).length > 0) {
+      setConsultErrors(errs)
+      setActionError('Popraw zaznaczone pola')
+      return
+    }
+    setConsultErrors({})
+    setConsultSaving(true)
+
     const cid = activeConsultation.id || activeConsultation.reservationId
     try {
       const res = await fetch(`${API_BASE}/api/reservations/${cid}/confirm-consultation`, {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          agreedPrice: Number(consultForm.agreedPrice),
-          estimatedDuration: consultForm.estimatedDuration,
-          details: consultForm.details
+          agreedPrice: priceNum,
+          estimatedDuration: durTrim,
+          details: detTrim
         })
       })
       if (!res.ok) {
         const data = await parseJsonSafe(res)
-        setActionError(data.message || 'Nie udało się zapisać ustaleń konsultacji.')
+        const srvErrors = mapServerErrors(data)
+        if (Object.keys(srvErrors).length > 0) setConsultErrors(srvErrors)
+        setActionError(data.message || `Błąd zapisu (${res.status})`)
         return
       }
       setActiveConsultation(null)
+      setConsultErrors({})
       setConsultForm({ agreedPrice: '', estimatedDuration: '1 dzień (ok. 6 godz.)', details: '' })
       loadSchedule()
     } catch {
-      setActionError('Błąd połączenia z serwerem.')
+      setActionError('Błąd połączenia z serwerem')
     } finally {
       setConsultSaving(false)
     }
@@ -337,6 +367,7 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
                                     className="btn btn-primary btn-sm"
                                     onClick={() => {
                                       setActionError(null)
+                                      setConsultErrors({})
                                       setActiveConsultation(task)
                                       setConsultForm({ agreedPrice: task.totalPrice || '', estimatedDuration: '1 dzień (ok. 6 godz.)', details: '' })
                                     }}
@@ -511,21 +542,24 @@ export default function StaffScheduleTab({ currentUser, isAdmin }) {
             <p style={{ fontSize: '0.82rem', color: THEME.textMuted, marginTop: 0 }}>
               Klient: <strong>{activeConsultation.clientName}</strong> (tel. {activeConsultation.clientPhone}) | {activeConsultation.customerNotes}
             </p>
-            <form onSubmit={handleConfirmConsultation} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <form noValidate onSubmit={handleConfirmConsultation} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               {actionError && <div className="alert alert-error">{actionError}</div>}
               <div className="grid-2">
                 <div>
                   <label className="field-label">Ustalona kwota (zł)</label>
-                  <input className="input" type="number" min="1" step="0.01" required value={consultForm.agreedPrice} onChange={(e) => setConsultForm({ ...consultForm, agreedPrice: e.target.value })} />
+                  <input className={fieldInputClass('input', consultErrors.agreedPrice)} type="number" min="0.01" step="0.01" value={consultForm.agreedPrice} onChange={(e) => { setConsultForm({ ...consultForm, agreedPrice: e.target.value }); setConsultErrors((p) => ({ ...p, agreedPrice: undefined })) }} />
+                  {consultErrors.agreedPrice && <span className="field-error">{consultErrors.agreedPrice}</span>}
                 </div>
                 <div>
                   <label className="field-label">Przybliżony czas realizacji</label>
-                  <input className="input" required value={consultForm.estimatedDuration} onChange={(e) => setConsultForm({ ...consultForm, estimatedDuration: e.target.value })} />
+                  <input className={fieldInputClass('input', consultErrors.estimatedDuration)} value={consultForm.estimatedDuration} onChange={(e) => { setConsultForm({ ...consultForm, estimatedDuration: e.target.value }); setConsultErrors((p) => ({ ...p, estimatedDuration: undefined })) }} />
+                  {consultErrors.estimatedDuration && <span className="field-error">{consultErrors.estimatedDuration}</span>}
                 </div>
               </div>
               <div>
                 <label className="field-label">Szczegóły ustalone z klientem</label>
-                <input className="input" required value={consultForm.details} onChange={(e) => setConsultForm({ ...consultForm, details: e.target.value })} />
+                <input className={fieldInputClass('input', consultErrors.details)} value={consultForm.details} onChange={(e) => { setConsultForm({ ...consultForm, details: e.target.value }); setConsultErrors((p) => ({ ...p, details: undefined })) }} />
+                {consultErrors.details && <span className="field-error">{consultErrors.details}</span>}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                 <button type="button" className="btn" onClick={() => setActiveConsultation(null)}>Anuluj</button>

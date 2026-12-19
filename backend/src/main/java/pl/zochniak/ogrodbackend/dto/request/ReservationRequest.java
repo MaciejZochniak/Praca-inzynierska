@@ -1,5 +1,6 @@
 package pl.zochniak.ogrodbackend.dto.request;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -16,8 +17,14 @@ import java.time.LocalDateTime;
 public class ReservationRequest {
 
     private Long userId;
+
+    @NotNull(message = "Wybierz pozycję oferty")
     private Long itemId;
+
+    @NotNull(message = "Wybierz datę rozpoczęcia")
     private LocalDateTime startDate;
+
+    @NotNull(message = "Wybierz datę zakończenia")
     private LocalDateTime endDate;
 
     private String guestName;
